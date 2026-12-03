@@ -1,0 +1,8 @@
+.env
+__pycache__/
+*.pyc
+agrisense.db
+tunnel.log
+static/cam_esp32.jpg
+static/cam_hp.jpg
+static/history_esp32/

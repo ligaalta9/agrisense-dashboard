@@ -1,0 +1,23 @@
+{
+  "1": {
+    "name": "Minggu 1 - Adaptasi Bibit",
+    "min_ppm": 400,
+    "max_ppm": 550,
+    "min_ph": 5.5,
+    "max_ph": 6.5
+  },
+  "2": {
+    "name": "Minggu 2-3 - Vegetatif Aktif",
+    "min_ppm": 560,
+    "max_ppm": 750,
+    "min_ph": 5.5,
+    "max_ph": 6.5
+  },
+  "3": {
+    "name": "Minggu 4-5 - Panen / Dewasa",
+    "min_ppm": 700,
+    "max_ppm": 840,
+    "min_ph": 5.5,
+    "max_ph": 6.5
+  }
+}

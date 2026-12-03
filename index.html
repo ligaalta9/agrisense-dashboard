@@ -1,0 +1,1862 @@
+<!DOCTYPE html>
+<html lang="id" class="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AGRI-SENSE — Smart Hydroponic Command Center</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700&display=swap" rel="stylesheet">
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script>
+  tailwind.config = {
+    darkMode: 'class',
+    theme: {
+      extend: {
+        fontFamily: {
+          sans: ['Inter', 'sans-serif'],
+          display: ['Plus Jakarta Sans', 'sans-serif'],
+          mono: ['JetBrains Mono', 'monospace'],
+        },
+        colors: {
+          obsidian: '#090c0b',
+          panel: '#111615',
+          card: '#161d1b',
+          elevated: '#1d2623',
+          sage: '#4ade80',
+          emeraldPro: '#10b981',
+          aqua: '#38bdf8',
+          amberPro: '#f59e0b',
+          rosePro: '#f43f5e'
+        }
+      }
+    }
+  }
+</script>
+<style>
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: #090c0b; }
+  ::-webkit-scrollbar-thumb { background: #26322f; border-radius: 999px; }
+  ::-webkit-scrollbar-thumb:hover { background: #364743; }
+
+  body {
+    background-color: #090c0b;
+    color: #e2e8f0;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .pro-card {
+    background: linear-gradient(180deg, rgba(22, 29, 27, 0.92) 0%, rgba(17, 22, 21, 0.98) 100%);
+    border: 1px solid rgba(255, 255, 255, 0.07);
+    box-shadow: 0 4px 24px -4px rgba(0, 0, 0, 0.45);
+    border-radius: 16px;
+  }
+
+  .pro-subcard {
+    background: rgba(13, 18, 17, 0.65);
+    border: 1px solid rgba(255, 255, 255, 0.05);
+    border-radius: 12px;
+  }
+
+  /* Water Tank Wave Animation */
+  .water-fill-level {
+    position: absolute;
+    left: 0; right: 0; bottom: 0;
+    height: 0%;
+    background: linear-gradient(180deg, #0ea5e9 0%, #0369a1 100%);
+    transition: height 0.85s cubic-bezier(0.22, 1, 0.36, 1), background 0.4s ease;
+  }
+  .water-fill-level.low {
+    background: linear-gradient(180deg, #f43f5e 0%, #be123c 100%);
+  }
+  .wave-svg {
+    position: absolute;
+    top: -11px; left: 0;
+    width: 200%; height: 12px;
+    fill: #0ea5e9;
+    animation: waveSlide 3.2s linear infinite;
+  }
+  .wave-svg.back {
+    top: -14px; opacity: 0.45;
+    animation: waveSlideReverse 5s linear infinite;
+  }
+  .water-fill-level.low .wave-svg { fill: #f43f5e; }
+
+  @keyframes waveSlide {
+    0% { transform: translateX(0); }
+    100% { transform: translateX(-50%); }
+  }
+  @keyframes waveSlideReverse {
+    0% { transform: translateX(-50%); }
+    100% { transform: translateX(0); }
+  }
+
+  /* Conic pH Gauge */
+  .ph-gauge-ring {
+    --pct: 50;
+    --gcolor: #10b981;
+    background: conic-gradient(var(--gcolor) calc(var(--pct) * 1%), #1e2926 0);
+  }
+
+  /* Custom Switch Toggle */
+  .switch-input:checked + .switch-track {
+    background-color: #10b981;
+    border-color: #10b981;
+  }
+  .switch-input:checked + .switch-track .switch-thumb {
+    transform: translateX(18px);
+    background-color: #052e16;
+  }
+
+  @media (max-width: 1023px) {
+    body {
+      padding-bottom: 76px;
+    }
+  }
+</style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- INPUT KAMERA HP TERSEMBUNYI (ON-DEMAND) -->
+  <input type="file" id="hpCameraInput" accept="image/*" capture="environment" class="hidden" onchange="handleHpPhotoSelected(event)">
+
+  <!-- LIGHTBOX FULLSCREEN PREVIEW -->
+  <div id="lightbox-modal" onclick="closeLightbox()" class="fixed inset-0 z-50 hidden bg-black/90 backdrop-blur-md flex-col items-center justify-center p-4 cursor-zoom-out">
+    <img id="lightbox-img" src="" alt="Preview" class="max-w-[94vw] max-h-[84vh] rounded-xl border border-white/10 shadow-2xl object-contain">
+    <div id="lightbox-cap" class="mt-3 px-4 py-1.5 rounded-full bg-panel border border-white/10 font-mono text-xs text-slate-300">
+      Klik di mana saja untuk menutup
+    </div>
+  </div>
+
+  <!-- NOTIFICATION TOAST -->
+  <div id="toast-box" class="fixed bottom-20 lg:bottom-5 right-5 z-50 hidden max-w-sm bg-elevated border border-white/15 text-slate-100 px-4 py-3 rounded-xl shadow-2xl text-xs font-medium items-center gap-2.5 transition-all">
+    <span id="toast-icon">ℹ️</span>
+    <span id="toast-msg">Pesan sistem</span>
+  </div>
+
+  <!-- SLIDE-OVER SETTINGS DRAWER (MENU GARIS 3) -->
+  <div id="drawer-backdrop" onclick="toggleDrawer(false)" class="fixed inset-0 z-40 hidden bg-black/70 backdrop-blur-xs transition-opacity"></div>
+  <aside id="ip-drawer" class="fixed top-0 left-0 bottom-0 z-50 w-80 max-w-[88vw] bg-panel border-r border-white/10 p-5 -translate-x-full transition-transform duration-200 flex flex-col justify-between overflow-y-auto">
+    <div class="space-y-5">
+      <div class="flex items-center justify-between pb-3 border-b border-white/10">
+        <div class="flex items-center gap-2">
+          <span class="w-2 h-2 rounded-full bg-emeraldPro"></span>
+          <h3 class="font-display font-bold text-base text-white">Konfigurasi Sistem</h3>
+        </div>
+        <button onclick="toggleDrawer(false)" class="w-8 h-8 rounded-lg bg-elevated hover:bg-white/10 text-slate-300 flex items-center justify-center text-sm cursor-pointer">✕</button>
+      </div>
+
+      <!-- KONFIGURASI KAMERA -->
+      <div class="space-y-3">
+        <div class="space-y-1.5">
+          <label for="input-esp-ip" class="block text-xs font-semibold text-slate-300">IP Kamera 1 (ESP32-CAM OV3660)</label>
+          <input type="text" id="input-esp-ip" placeholder="192.168.1.105" class="w-full px-3 py-2 rounded-lg bg-obsidian border border-white/10 font-mono text-xs text-white focus:border-emeraldPro focus:outline-none">
+          <p class="text-[11px] text-slate-400 leading-relaxed">Terisi otomatis saat ESP32-CAM terhubung ke Wi-Fi, atau masukkan manual dari Serial Monitor.</p>
+        </div>
+
+        <div class="p-3 rounded-xl bg-aqua/10 border border-aqua/20 space-y-1">
+          <div class="text-xs font-semibold text-aqua">Kamera 2 · Mode On-Demand HP</div>
+          <p class="text-[11px] text-slate-300 leading-relaxed">Tidak perlu IP atau aplikasi tambahan. Kamera HP hanya aktif saat tombol <b>Scan & Tanya AI</b> ditekan oleh pengguna.</p>
+        </div>
+
+        <button onclick="saveCameraIPs()" class="w-full py-2.5 px-4 rounded-lg bg-emeraldPro hover:bg-emerald-400 text-slate-950 font-semibold text-xs transition cursor-pointer">
+          Simpan IP ESP32-CAM
+        </button>
+        <div id="save-ip-msg" class="text-xs text-emeraldPro min-h-[16px]"></div>
+      </div>
+
+      <!-- KONFIGURASI RENTANG TARGET PPM & PH -->
+      <div class="border-t border-white/10 pt-4 space-y-3">
+        <div class="flex items-center justify-between">
+          <h4 class="text-xs font-bold uppercase tracking-wider text-emeraldPro">Target Nutrisi (PPM) & pH</h4>
+          <span id="target-save-badge" class="font-mono text-[10px] text-slate-400">Siap</span>
+        </div>
+
+        <div>
+          <label for="cfg-target-phase" class="block text-[11px] text-slate-400 mb-1">Pilih Fase Tanam</label>
+          <select id="cfg-target-phase" onchange="loadTargetInputsForPhase()"
+            class="w-full bg-obsidian border border-white/10 rounded-lg px-2.5 py-2 text-xs text-white focus:border-emeraldPro focus:outline-none cursor-pointer">
+            <option value="1">Fase 1: Minggu 1 (Adaptasi Bibit)</option>
+            <option value="2" selected>Fase 2: Minggu 2–3 (Vegetatif)</option>
+            <option value="3">Fase 3: Minggu 4–5 (Panen / Dewasa)</option>
+          </select>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label for="cfg-min-ppm" class="block text-[11px] text-slate-400 mb-1">Min PPM</label>
+            <input type="number" id="cfg-min-ppm" step="10" min="0" max="2500" placeholder="560"
+              class="w-full bg-obsidian border border-white/10 rounded-lg px-2.5 py-1.5 font-mono text-xs text-white focus:border-emeraldPro focus:outline-none">
+          </div>
+          <div>
+            <label for="cfg-max-ppm" class="block text-[11px] text-slate-400 mb-1">Max PPM</label>
+            <input type="number" id="cfg-max-ppm" step="10" min="0" max="2500" placeholder="750"
+              class="w-full bg-obsidian border border-white/10 rounded-lg px-2.5 py-1.5 font-mono text-xs text-white focus:border-emeraldPro focus:outline-none">
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label for="cfg-min-ph" class="block text-[11px] text-slate-400 mb-1">Min pH</label>
+            <input type="number" id="cfg-min-ph" step="0.1" min="4.0" max="8.5" placeholder="5.5"
+              class="w-full bg-obsidian border border-white/10 rounded-lg px-2.5 py-1.5 font-mono text-xs text-white focus:border-emeraldPro focus:outline-none">
+          </div>
+          <div>
+            <label for="cfg-max-ph" class="block text-[11px] text-slate-400 mb-1">Max pH</label>
+            <input type="number" id="cfg-max-ph" step="0.1" min="4.0" max="8.5" placeholder="6.5"
+              class="w-full bg-obsidian border border-white/10 rounded-lg px-2.5 py-1.5 font-mono text-xs text-white focus:border-emeraldPro focus:outline-none">
+          </div>
+        </div>
+
+        <button type="button" onclick="saveTargetRangeConfig()"
+          class="w-full py-2.5 px-4 rounded-lg bg-aqua hover:bg-sky-300 text-slate-950 font-semibold text-xs transition cursor-pointer">
+          Simpan Rentang PPM & pH
+        </button>
+      </div>
+
+      <!-- STATUS BACKEND & MODE SIMULASI -->
+      <div class="border-t border-white/10 pt-4 space-y-3">
+        <div class="p-3 rounded-xl bg-obsidian border border-white/10 space-y-1.5 font-mono text-[11px]">
+          <div class="flex justify-between">
+            <span class="text-slate-400">Rekaman SQLite:</span>
+            <span id="sys-db-count" class="text-slate-200">-- baris</span>
+          </div>
+          <div class="flex justify-between">
+            <span class="text-slate-400">Gemini AI Key:</span>
+            <span id="sys-gemini-st" class="text-slate-200">Mengecek...</span>
+          </div>
+          <div class="flex justify-between">
+            <span class="text-slate-400">Laporan WA (15m):</span>
+            <span id="sys-wa-next" class="text-slate-200">--</span>
+          </div>
+        </div>
+
+        <div class="p-3 rounded-xl bg-emeraldPro/10 border border-emeraldPro/25 flex items-center justify-between gap-3">
+          <div>
+            <div class="text-xs font-semibold text-white">Mode Simulasi Demo</div>
+            <div class="text-[11px] text-slate-400 mt-0.5">Uji sistem offline saat presentasi</div>
+          </div>
+          <label class="relative inline-flex items-center cursor-pointer shrink-0">
+            <input type="checkbox" id="sw-demo-mode" onchange="toggleDemoMode(this.checked)" class="sr-only switch-input">
+            <div class="switch-track w-10 h-5 bg-slate-800 border border-white/15 rounded-full transition-colors">
+              <div class="switch-thumb w-3.5 h-3.5 bg-slate-200 rounded-full translate-x-0.5 translate-y-[2px] transition-transform"></div>
+            </div>
+          </label>
+        </div>
+
+        <div class="p-3 rounded-xl bg-emeraldPro/10 border border-emeraldPro/25 flex items-center justify-between gap-3">
+          <div>
+            <div class="text-xs font-semibold text-white">Test Notifikasi WhatsApp</div>
+            <div class="text-[11px] text-slate-400 mt-0.5">Kirim laporan uji coba ke WA</div>
+          </div>
+          <button type="button" id="btn-test-wa" onclick="testWhatsAppNotif()" class="px-3 py-1.5 rounded-lg bg-emeraldPro/20 hover:bg-emeraldPro/30 border border-emeraldPro/40 text-emeraldPro text-xs font-semibold transition-colors shrink-0">
+            Kirim Test
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div class="pt-4 mt-4 border-t border-white/10 text-[11px] text-slate-500 font-mono">
+      AGRI-SENSE OS v2.6 · Precision Hydroponics
+    </div>
+  </aside>
+
+  <!-- STICKY TOP COMMAND BAR -->
+  <header class="sticky top-0 z-30 bg-obsidian/85 backdrop-blur-md border-b border-white/10">
+    <div class="max-w-[1440px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+      <div class="flex items-center gap-3.5">
+        <button onclick="toggleDrawer(true)" title="Pengaturan IP, PPM/pH & Demo" class="w-9 h-9 rounded-lg bg-card hover:bg-elevated border border-white/10 flex flex-col items-center justify-center gap-1 transition cursor-pointer">
+          <span class="w-4 h-0.5 bg-slate-200 rounded"></span>
+          <span class="w-4 h-0.5 bg-slate-200 rounded"></span>
+          <span class="w-4 h-0.5 bg-slate-200 rounded"></span>
+        </button>
+
+        <div class="flex items-center gap-2.5">
+          <div class="w-8 h-8 rounded-lg bg-emeraldPro/15 border border-emeraldPro/30 flex items-center justify-center text-emeraldPro font-bold text-sm">
+            🌱
+          </div>
+          <div>
+            <div class="flex items-center gap-2">
+              <h1 class="font-display font-bold text-base sm:text-lg tracking-tight text-white">AGRI-SENSE</h1>
+              <span class="hidden sm:inline-block px-2 py-0.5 text-[10px] font-mono uppercase tracking-wider rounded bg-white/5 text-slate-400 border border-white/10">Selada Hijau</span>
+            </div>
+            <div class="flex items-center gap-1.5 text-[11px] font-mono text-slate-400">
+              <span id="conn-dot" class="w-2 h-2 rounded-full bg-emeraldPro animate-pulse"></span>
+              <span id="conn-text">HiveMQ Terhubung</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2.5">
+        <div id="status-pill" class="hidden md:flex items-center px-3 py-1.5 rounded-full text-xs font-mono bg-card border border-white/10 text-slate-300">
+          Menunggu telemetri sensor…
+        </div>
+        <button onclick="downloadCsvReport()" class="px-3.5 py-2 rounded-lg bg-card hover:bg-elevated border border-white/10 text-xs font-semibold text-slate-200 flex items-center gap-1.5 transition cursor-pointer">
+          <span>📥</span>
+          <span class="hidden sm:inline">Ekspor CSV</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- MAIN WORKSPACE CONTAINER -->
+  <main class="flex-1 max-w-[1440px] w-full mx-auto px-3.5 sm:px-6 py-4 sm:py-6 space-y-5 sm:space-y-6">
+
+    <!-- MOBILE STATUS BANNER -->
+    <div id="status-pill-mobile" class="md:hidden px-3.5 py-2 rounded-xl text-xs font-mono bg-card border border-white/10 text-slate-300 text-center">
+      Menunggu telemetri sensor…
+    </div>
+
+    <!-- ROW 1: EXECUTIVE KPI STRIP (4 METRIK UTAMA SEKILAS) -->
+    <section id="sec-sensor" class="scroll-mt-20 grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
+      <div class="pro-card p-3.5 sm:p-4 flex flex-col justify-between">
+        <div class="flex items-center justify-between text-xs text-slate-400">
+          <span>Suhu Lingkungan</span>
+          <span class="font-mono text-[11px] px-1.5 py-0.5 rounded bg-white/5">DHT22</span>
+        </div>
+        <div class="my-2 flex items-baseline gap-1">
+          <span id="temp" class="font-mono text-2xl sm:text-3xl font-bold text-white">--</span>
+          <span class="text-xs font-mono text-slate-400">°C</span>
+        </div>
+        <div class="w-full h-1.5 bg-obsidian rounded-full overflow-hidden">
+          <div id="bar-temp" class="h-full bg-emeraldPro rounded-full transition-all duration-500" style="width: 0%"></div>
+        </div>
+      </div>
+
+      <div class="pro-card p-4 flex flex-col justify-between">
+        <div class="flex items-center justify-between text-xs text-slate-400">
+          <span>Kelembapan Relatif</span>
+          <span class="font-mono text-[11px] px-1.5 py-0.5 rounded bg-white/5">RH%</span>
+        </div>
+        <div class="my-2 flex items-baseline gap-1">
+          <span id="hum" class="font-mono text-2xl sm:text-3xl font-bold text-white">--</span>
+          <span class="text-xs font-mono text-slate-400">%</span>
+        </div>
+        <div class="w-full h-1.5 bg-obsidian rounded-full overflow-hidden">
+          <div id="bar-hum" class="h-full bg-aqua rounded-full transition-all duration-500" style="width: 0%"></div>
+        </div>
+      </div>
+
+      <div class="pro-card p-4 flex flex-col justify-between">
+        <div class="flex items-center justify-between text-xs text-slate-400">
+          <span>Pekat Nutrisi (TDS)</span>
+          <span class="font-mono text-[11px] px-1.5 py-0.5 rounded bg-aqua/10 text-aqua">PPM</span>
+        </div>
+        <div class="my-2 flex items-baseline gap-1">
+          <span id="tds" class="font-mono text-2xl sm:text-3xl font-bold text-white">--</span>
+          <span class="text-xs font-mono text-slate-400">PPM</span>
+        </div>
+        <div class="w-full h-1.5 bg-obsidian rounded-full overflow-hidden">
+          <div id="bar-tds" class="h-full bg-aqua rounded-full transition-all duration-500" style="width: 0%"></div>
+        </div>
+      </div>
+
+      <div class="pro-card p-4 flex flex-col justify-between">
+        <div class="flex items-center justify-between text-xs text-slate-400">
+          <span>Suhu Larutan Air</span>
+          <span class="font-mono text-[11px] px-1.5 py-0.5 rounded bg-white/5">DS18B20</span>
+        </div>
+        <div class="my-2 flex items-baseline gap-1">
+          <span id="water-temp" class="font-mono text-2xl sm:text-3xl font-bold text-white">--</span>
+          <span class="text-xs font-mono text-slate-400">°C</span>
+        </div>
+        <div class="w-full h-1.5 bg-obsidian rounded-full overflow-hidden">
+          <div id="bar-water" class="h-full bg-emeraldPro rounded-full transition-all duration-500" style="width: 0%"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ROW 2: PRIMARY OPERATIONS (7 KOLOM KIRI: KAMERA & GRAFIK | 5 KOLOM KANAN: TANDON, pH & LISTRIK) -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+
+      <!-- KOLOM KIRI (7/12): VISUAL MONITORING + TELEMETRY CHART -->
+      <div class="lg:col-span-7 space-y-5 sm:space-y-6">
+        
+        <!-- KARTU KAMERA DUAL VIEW -->
+        <section id="sec-camera" class="scroll-mt-20 pro-card p-4 sm:p-5">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+            <div class="flex items-center gap-2.5">
+              <div class="w-8 h-8 rounded-lg bg-elevated border border-white/10 flex items-center justify-center text-sm">📷</div>
+              <div>
+                <h2 class="font-display font-bold text-sm sm:text-base text-white">Inspeksi Visual Kebun</h2>
+                <p class="text-[11px] text-slate-400">ESP32-CAM utama + Kamera HP On-Demand untuk area sulit</p>
+              </div>
+            </div>
+            <span class="text-[11px] font-mono px-2.5 py-1 rounded-md bg-white/5 text-slate-400 border border-white/5">Hybrid Vision</span>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <!-- Kamera 1: ESP32-CAM -->
+            <div class="pro-subcard p-3 flex flex-col gap-2.5">
+              <div class="flex items-center justify-between text-xs">
+                <span class="font-semibold text-slate-200">Kamera 1 · ESP32-CAM</span>
+                <span id="status-cam-esp32" class="font-mono text-[11px] text-slate-400">Siap</span>
+              </div>
+              <div class="relative aspect-[4/3] min-h-[240px] sm:min-h-[270px] w-full rounded-xl overflow-hidden bg-obsidian border border-white/10 flex items-center justify-center group">
+                <span class="absolute top-2.5 left-2.5 z-10 px-2.5 py-0.5 rounded-md bg-black/75 backdrop-blur-xs text-[10px] font-mono text-slate-200 border border-white/10">Close-up Daun</span>
+                <span class="absolute bottom-2.5 right-2.5 z-10 px-2 py-0.5 rounded bg-black/70 text-[10px] font-mono text-slate-300 border border-white/10 pointer-events-none">🔍 Zoom</span>
+                <img id="img-cam-esp32" src="/static/cam_esp32.jpg" alt="ESP32-CAM"
+                     onclick="openLightbox(this.src, 'Kamera 1 · ESP32-CAM OV3660 (Close-up Daun Selada)')"
+                     onload="document.getElementById('offline-cam-esp32').style.display='none'; this.style.display='block';"
+                     onerror="this.style.display='none'; document.getElementById('offline-cam-esp32').style.display='flex';"
+                     class="w-full h-full object-cover cursor-zoom-in group-hover:scale-[1.02] transition-transform duration-300">
+                <div id="offline-cam-esp32" class="flex flex-col items-center justify-center text-center p-4 text-xs text-slate-400 gap-2">
+                  <span class="text-2xl opacity-70">📡</span>
+                  <span>ESP32-CAM menunggu perintah.<br>Klik tombol di bawah untuk memotret.</span>
+                </div>
+              </div>
+              <button id="btn-snap-esp32" onclick="captureSingleCamera('esp32')" class="w-full py-2.5 px-3 rounded-lg bg-elevated hover:bg-white/10 border border-white/10 text-xs font-semibold text-slate-200 transition cursor-pointer">
+                📸 Ambil Snapshot ESP32
+              </button>
+            </div>
+
+            <!-- Kamera 2: Kamera HP On-Demand (Scan & Tanya AI) -->
+            <div class="pro-subcard p-3 flex flex-col gap-2.5">
+              <div class="flex items-center justify-between text-xs">
+                <span class="font-semibold text-slate-200">Kamera 2 · Scan HP</span>
+                <span id="status-cam-hp" class="font-mono text-[11px] text-aqua">On-Demand</span>
+              </div>
+              <div class="relative aspect-[4/3] min-h-[240px] sm:min-h-[270px] w-full rounded-xl overflow-hidden bg-obsidian border border-white/10 flex items-center justify-center group">
+                <span class="absolute top-2.5 left-2.5 z-10 px-2.5 py-0.5 rounded-md bg-black/75 backdrop-blur-xs text-[10px] font-mono text-aqua border border-aqua/20">Scan Area Sulit</span>
+                <span class="absolute bottom-2.5 right-2.5 z-10 px-2 py-0.5 rounded bg-black/70 text-[10px] font-mono text-slate-300 border border-white/10 pointer-events-none">🔍 Zoom</span>
+                <img id="img-cam-hp" src="/static/cam_hp.jpg" alt="Kamera HP"
+                     onclick="openLightbox(this.src, 'Kamera 2 · Hasil Jepretan Kamera HP')"
+                     onload="document.getElementById('offline-cam-hp').style.display='none'; this.style.display='block';"
+                     onerror="this.style.display='none'; document.getElementById('offline-cam-hp').style.display='flex';"
+                     class="w-full h-full object-cover cursor-zoom-in group-hover:scale-[1.02] transition-transform duration-300">
+                <div id="offline-cam-hp" class="flex flex-col items-center justify-center text-center p-4 text-xs text-slate-400 gap-2">
+                  <span class="text-2xl opacity-70">📱</span>
+                  <span>Kamera HP hemat baterai (aktif saat perlu).<br>Jepret bagian tanaman untuk tanya AI.</span>
+                </div>
+              </div>
+              <button id="btn-snap-hp" onclick="openHpCameraTrigger()" class="w-full py-2.5 px-3 rounded-lg bg-emeraldPro hover:bg-emerald-400 text-slate-950 font-semibold text-xs transition cursor-pointer">
+                📱 Buka Kamera HP & Tanya AI
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <!-- KARTU GRAFIK TREN TELEMETRI -->
+        <section class="pro-card p-5">
+          <div class="flex items-center justify-between mb-4">
+            <div class="flex items-center gap-2.5">
+              <div class="w-8 h-8 rounded-lg bg-elevated border border-white/10 flex items-center justify-center text-sm">📈</div>
+              <div>
+                <h2 class="font-display font-bold text-sm sm:text-base text-white">Tren Nutrisi & Beban Daya</h2>
+                <p class="text-[11px] text-slate-400">Riwayat 30 titik pembacaan sensor terakhir</p>
+              </div>
+            </div>
+          </div>
+          <div class="relative h-64 w-full">
+            <canvas id="telemetryChart"></canvas>
+          </div>
+        </section>
+
+      </div>
+
+      <!-- KOLOM KANAN (5/12): FASE TANAM, TANDON AIR, pH & LISTRIK -->
+      <div class="lg:col-span-5 space-y-6">
+
+        <section class="pro-card p-5 space-y-4">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-2.5">
+              <div class="w-8 h-8 rounded-lg bg-elevated border border-white/10 flex items-center justify-center text-sm">🧪</div>
+              <h2 class="font-display font-bold text-sm sm:text-base text-white">Manajemen Larutan & Tandon</h2>
+            </div>
+          </div>
+
+          <div class="pro-subcard p-3">
+            <label for="growth-phase" class="block font-mono text-[10px] uppercase tracking-wider text-emeraldPro mb-1.5">Target Fase Pertumbuhan Selada</label>
+            <select id="growth-phase" onchange="changeGrowthPhase(this.value)" class="w-full bg-obsidian border border-white/10 rounded-lg px-3 py-2 text-xs font-medium text-white focus:border-emeraldPro focus:outline-none cursor-pointer">
+              <option id="opt-phase-1" value="1">Minggu 1 · Adaptasi Bibit (400–550 PPM)</option>
+              <option id="opt-phase-2" value="2" selected>Minggu 2–3 · Vegetatif Aktif (560–750 PPM)</option>
+              <option id="opt-phase-3" value="3">Minggu 4–5 · Panen / Dewasa (700–840 PPM)</option>
+            </select>
+          </div>
+
+          <!-- Tangki Air 15 Liter -->
+          <div class="pro-subcard p-4">
+            <div class="flex items-center justify-between mb-3">
+              <span class="font-mono text-xs font-semibold text-slate-300">KAPASITAS TANDON (15L)</span>
+              <span id="water-level-badge" class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emeraldPro/15 text-emeraldPro">Level Aman</span>
+            </div>
+
+            <div class="flex flex-col sm:flex-row items-center gap-4">
+              <div class="flex flex-col items-center shrink-0">
+                <div class="relative w-28 h-32 rounded-t-xl rounded-b-2xl border-2 border-white/20 bg-obsidian overflow-hidden shadow-inner">
+                  <div class="water-fill-level" id="water-wave-fill">
+                    <svg class="wave-svg back" viewBox="0 0 1200 28" preserveAspectRatio="none">
+                      <path d="M0,14 C150,28 300,0 450,14 C600,28 750,0 900,14 C1050,28 1125,7 1200,14 L1200,28 L0,28 Z"></path>
+                    </svg>
+                    <svg class="wave-svg" viewBox="0 0 1200 28" preserveAspectRatio="none">
+                      <path d="M0,14 C150,0 300,28 450,14 C600,0 750,28 900,14 C1050,0 1125,21 1200,14 L1200,28 L0,28 Z"></path>
+                    </svg>
+                  </div>
+                  <div class="absolute inset-0 flex flex-col items-center justify-center z-10 pointer-events-none drop-shadow">
+                    <span class="font-mono text-xl font-bold text-white"><span id="water-pct">0</span>%</span>
+                    <span class="text-[9px] font-mono tracking-widest text-white/80">TERISI</span>
+                  </div>
+                </div>
+                <div class="mt-2 font-mono text-xs font-bold text-white">
+                  <span id="water-liters">0.0</span> <span class="text-slate-400 font-normal">/ 15 L</span>
+                </div>
+              </div>
+
+              <div class="flex-1 w-full space-y-3">
+                <div id="dosing-hint" class="p-2.5 rounded-lg bg-obsidian border border-white/5 text-xs text-slate-300 leading-relaxed">
+                  Menghitung kebutuhan pekatan sesuai volume air terisi...
+                </div>
+
+                <div>
+                  <div class="flex items-center justify-between text-xs mb-1.5">
+                    <span class="font-medium text-slate-300">🌀 Servo Pengaduk</span>
+                    <span id="mixer-status-text" class="font-mono text-[11px] text-slate-400">Standby</span>
+                  </div>
+                  <div class="grid grid-cols-3 gap-1.5">
+                    <button onclick="triggerMixer(true, 15)" class="py-1.5 px-2 rounded-lg bg-emeraldPro hover:bg-emerald-400 text-slate-950 font-semibold text-xs transition cursor-pointer">Aduk 15d</button>
+                    <button onclick="triggerMixer(true, 30)" class="py-1.5 px-2 rounded-lg bg-elevated hover:bg-white/10 border border-white/10 text-slate-200 font-semibold text-xs transition cursor-pointer">Aduk 30d</button>
+                    <button onclick="triggerMixer(false, 0)" class="py-1.5 px-2 rounded-lg bg-rosePro/15 hover:bg-rosePro/25 border border-rosePro/30 text-rosePro font-semibold text-xs transition cursor-pointer">Stop</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- pH Gauge & Audit Listrik PZEM-004T -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div class="pro-subcard p-3.5 flex items-center gap-3">
+              <div id="ph-gauge" class="ph-gauge-ring w-16 h-16 rounded-full flex items-center justify-center shrink-0">
+                <div class="w-12 h-12 rounded-full bg-panel flex flex-col items-center justify-center">
+                  <span id="ph" class="font-mono text-sm font-bold text-white leading-none">--</span>
+                  <span class="text-[9px] text-slate-400 mt-0.5">pH</span>
+                </div>
+              </div>
+              <div class="min-w-0 flex-1">
+                <div class="text-xs font-semibold text-white">Keasaman Air</div>
+                <span id="ph-status" class="inline-block mt-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-white/5 text-slate-400">Menunggu…</span>
+                <button id="btn-check-ph" onclick="togglePump('check_ph', true)" class="mt-2 w-full py-1 px-2 rounded bg-elevated hover:bg-white/10 border border-white/10 text-[11px] font-medium text-slate-200 transition cursor-pointer">
+                  🔬 Cek pH (5d)
+                </button>
+              </div>
+            </div>
+
+            <div class="pro-subcard p-3.5 flex flex-col justify-between gap-2">
+              <div class="grid grid-cols-3 gap-1 text-center">
+                <div class="bg-obsidian/80 rounded p-1.5 border border-white/5">
+                  <div class="font-mono text-xs font-bold text-white"><span id="volt">--</span>V</div>
+                  <div class="text-[9px] text-slate-400">Volt</div>
+                </div>
+                <div class="bg-obsidian/80 rounded p-1.5 border border-white/5">
+                  <div class="font-mono text-xs font-bold text-white"><span id="amp">--</span>A</div>
+                  <div class="text-[9px] text-slate-400">Arus</div>
+                </div>
+                <div class="bg-obsidian/80 rounded p-1.5 border border-white/5">
+                  <div class="font-mono text-xs font-bold text-amberPro"><span id="watt">--</span>W</div>
+                  <div class="text-[9px] text-slate-400">Daya</div>
+                </div>
+              </div>
+              <div class="px-2.5 py-2 rounded-lg bg-amberPro/10 border border-amberPro/25 flex items-center justify-between">
+                <div>
+                  <div class="text-[10px] text-slate-300">Estimasi PLN</div>
+                  <div class="font-mono text-[10px] text-amberPro"><span id="kwh">0.000</span> kWh</div>
+                </div>
+                <div id="cost-rp" class="font-mono text-sm font-bold text-amberPro">Rp 0</div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+      </div>
+    </div>
+
+    <!-- ROW 3: KONTROL AKTUATOR RELAY & DOKTER TANAMAN AI -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-stretch">
+
+      <!-- KOLOM KIRI (5/12): 8-CHANNEL RELAY & SYSTEM LOGS -->
+      <section id="sec-relay" class="scroll-mt-20 lg:col-span-5 pro-card p-4 sm:p-5 flex flex-col justify-between gap-5 min-w-0">
+        <div>
+          <div class="flex items-center justify-between mb-4">
+            <div class="flex items-center gap-2.5">
+              <div class="w-8 h-8 rounded-lg bg-elevated border border-white/10 flex items-center justify-center text-sm">🎛️</div>
+              <div>
+                <h2 class="font-display font-bold text-sm sm:text-base text-white">Kontrol 8-Channel Relay</h2>
+                <p class="text-[11px] text-slate-400">Manajemen pompa dosing & aktuator</p>
+              </div>
+            </div>
+          </div>
+
+          <!-- Auto-Dosing Master Toggle -->
+          <div class="mb-3 p-3 rounded-xl bg-emeraldPro/10 border border-emeraldPro/30 flex items-center justify-between gap-3">
+            <div class="flex items-center gap-2.5">
+              <span class="text-base">🤖</span>
+              <div>
+                <div class="text-xs font-bold text-white">Mode Auto-Dosing</div>
+                <div id="sub-auto_dosing" class="text-[11px] text-emeraldPro">Kontrol manual</div>
+              </div>
+            </div>
+            <label class="relative inline-flex items-center cursor-pointer shrink-0">
+              <input type="checkbox" id="sw-auto_dosing" onchange="togglePump('auto_dosing', this.checked)" class="sr-only switch-input">
+              <div class="switch-track w-10 h-5 bg-slate-800 border border-white/15 rounded-full transition-colors">
+                <div class="switch-thumb w-3.5 h-3.5 bg-slate-200 rounded-full translate-x-0.5 translate-y-[2px] transition-transform"></div>
+              </div>
+            </label>
+          </div>
+
+          <!-- 8 Channel Grid -->
+          <div class="grid grid-cols-2 gap-2 sm:gap-2.5">
+            <div class="pro-subcard px-2.5 sm:px-3 py-2.5 flex items-center justify-between gap-1.5">
+              <div class="min-w-0">
+                <div class="text-[11px] sm:text-xs font-semibold text-slate-200 truncate">CH1 · Sirkulasi</div>
+                <div id="sub-main" class="text-[10px] font-mono text-slate-400">Aktif 24J</div>
+              </div>
+              <label class="relative inline-flex items-center cursor-pointer shrink-0">
+                <input type="checkbox" id="sw-main" checked onchange="togglePump('main', this.checked)" class="sr-only switch-input">
+                <div class="switch-track w-10 h-5 bg-slate-800 border border-white/15 rounded-full transition-colors">
+                  <div class="switch-thumb w-3.5 h-3.5 bg-slate-200 rounded-full translate-x-0.5 translate-y-[2px] transition-transform"></div>
+                </div>
+              </label>
+            </div>
+
+            <div class="pro-subcard px-2.5 sm:px-3 py-2.5 flex items-center justify-between gap-1.5">
+              <div class="min-w-0">
+                <div class="text-[11px] sm:text-xs font-semibold text-slate-200 truncate">CH2 · Nutrisi A</div>
+                <div id="sub-nut_a" class="text-[10px] font-mono text-slate-400">OFF</div>
+              </div>
+              <label class="relative inline-flex items-center cursor-pointer shrink-0">
+                <input type="checkbox" id="sw-nut_a" onchange="togglePump('nut_a', this.checked)" class="sr-only switch-input">
+                <div class="switch-track w-10 h-5 bg-slate-800 border border-white/15 rounded-full transition-colors">
+                  <div class="switch-thumb w-3.5 h-3.5 bg-slate-200 rounded-full translate-x-0.5 translate-y-[2px] transition-transform"></div>
+                </div>
+              </label>
+            </div>
+
+            <div class="pro-subcard px-2.5 sm:px-3 py-2.5 flex items-center justify-between gap-1.5">
+              <div class="min-w-0">
+                <div class="text-[11px] sm:text-xs font-semibold text-slate-200 truncate">CH3 · Nutrisi B</div>
+                <div id="sub-nut_b" class="text-[10px] font-mono text-slate-400">OFF</div>
+              </div>
+              <label class="relative inline-flex items-center cursor-pointer shrink-0">
+                <input type="checkbox" id="sw-nut_b" onchange="togglePump('nut_b', this.checked)" class="sr-only switch-input">
+                <div class="switch-track w-10 h-5 bg-slate-800 border border-white/15 rounded-full transition-colors">
+                  <div class="switch-thumb w-3.5 h-3.5 bg-slate-200 rounded-full translate-x-0.5 translate-y-[2px] transition-transform"></div>
+                </div>
+              </label>
+            </div>
+
+            <div class="pro-subcard px-2.5 sm:px-3 py-2.5 flex items-center justify-between gap-1.5">
+              <div class="min-w-0">
+                <div class="text-[11px] sm:text-xs font-semibold text-slate-200 truncate">CH4 · pH Up</div>
+                <div id="sub-ph_up" class="text-[10px] font-mono text-slate-400">OFF</div>
+              </div>
+              <label class="relative inline-flex items-center cursor-pointer shrink-0">
+                <input type="checkbox" id="sw-ph_up" onchange="togglePump('ph_up', this.checked)" class="sr-only switch-input">
+                <div class="switch-track w-10 h-5 bg-slate-800 border border-white/15 rounded-full transition-colors">
+                  <div class="switch-thumb w-3.5 h-3.5 bg-slate-200 rounded-full translate-x-0.5 translate-y-[2px] transition-transform"></div>
+                </div>
+              </label>
+            </div>
+
+            <div class="pro-subcard px-2.5 sm:px-3 py-2.5 flex items-center justify-between gap-1.5">
+              <div class="min-w-0">
+                <div class="text-[11px] sm:text-xs font-semibold text-slate-200 truncate">CH5 · pH Down</div>
+                <div id="sub-ph_down" class="text-[10px] font-mono text-slate-400">OFF</div>
+              </div>
+              <label class="relative inline-flex items-center cursor-pointer shrink-0">
+                <input type="checkbox" id="sw-ph_down" onchange="togglePump('ph_down', this.checked)" class="sr-only switch-input">
+                <div class="switch-track w-10 h-5 bg-slate-800 border border-white/15 rounded-full transition-colors">
+                  <div class="switch-thumb w-3.5 h-3.5 bg-slate-200 rounded-full translate-x-0.5 translate-y-[2px] transition-transform"></div>
+                </div>
+              </label>
+            </div>
+
+            <div class="pro-subcard px-2.5 sm:px-3 py-2.5 flex items-center justify-between gap-1.5">
+              <div class="min-w-0">
+                <div class="text-[11px] sm:text-xs font-semibold text-slate-200 truncate">CH6 · Growlight</div>
+                <div id="sub-aux_1" class="text-[10px] font-mono text-slate-400">OFF</div>
+              </div>
+              <label class="relative inline-flex items-center cursor-pointer shrink-0">
+                <input type="checkbox" id="sw-aux_1" onchange="togglePump('aux_1', this.checked)" class="sr-only switch-input">
+                <div class="switch-track w-10 h-5 bg-slate-800 border border-white/15 rounded-full transition-colors">
+                  <div class="switch-thumb w-3.5 h-3.5 bg-slate-200 rounded-full translate-x-0.5 translate-y-[2px] transition-transform"></div>
+                </div>
+              </label>
+            </div>
+
+            <div class="pro-subcard px-2.5 sm:px-3 py-2.5 flex items-center justify-between gap-1.5">
+              <div class="min-w-0">
+                <div class="text-[11px] sm:text-xs font-semibold text-slate-200 truncate">CH7 · Cadangan 2</div>
+                <div id="sub-aux_2" class="text-[10px] font-mono text-slate-400">OFF</div>
+              </div>
+              <label class="relative inline-flex items-center cursor-pointer shrink-0">
+                <input type="checkbox" id="sw-aux_2" onchange="togglePump('aux_2', this.checked)" class="sr-only switch-input">
+                <div class="switch-track w-10 h-5 bg-slate-800 border border-white/15 rounded-full transition-colors">
+                  <div class="switch-thumb w-3.5 h-3.5 bg-slate-200 rounded-full translate-x-0.5 translate-y-[2px] transition-transform"></div>
+                </div>
+              </label>
+            </div>
+
+            <div class="pro-subcard px-2.5 sm:px-3 py-2.5 flex items-center justify-between gap-1.5">
+              <div class="min-w-0">
+                <div class="text-[11px] sm:text-xs font-semibold text-slate-200 truncate">CH8 · Cadangan 3</div>
+                <div id="sub-aux_3" class="text-[10px] font-mono text-slate-400">OFF</div>
+              </div>
+              <label class="relative inline-flex items-center cursor-pointer shrink-0">
+                <input type="checkbox" id="sw-aux_3" onchange="togglePump('aux_3', this.checked)" class="sr-only switch-input">
+                <div class="switch-track w-10 h-5 bg-slate-800 border border-white/15 rounded-full transition-colors">
+                  <div class="switch-thumb w-3.5 h-3.5 bg-slate-200 rounded-full translate-x-0.5 translate-y-[2px] transition-transform"></div>
+                </div>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <!-- Event Log Terminal -->
+        <div class="pt-3 border-t border-white/10">
+          <div class="flex items-center justify-between mb-2">
+            <span class="font-mono text-[11px] uppercase tracking-wider text-slate-400">Log Aktivitas Sistem</span>
+            <span class="w-1.5 h-1.5 rounded-full bg-emeraldPro"></span>
+          </div>
+          <div id="event-log-list" class="h-36 overflow-y-auto bg-obsidian border border-white/10 rounded-xl p-2.5 space-y-1.5 font-mono text-[11px]">
+            <div class="text-slate-400 px-2 py-1">[--:--:--] Memuat log aktivitas sistem...</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- KOLOM KANAN (7/12): AI PLANT DOCTOR & ENERGY AUDITOR -->
+      <section id="sec-ai" class="scroll-mt-20 lg:col-span-7 pro-card p-4 sm:p-5 flex flex-col justify-between min-w-0 overflow-hidden">
+        <div class="min-w-0">
+          <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+            <div class="flex items-center gap-2.5">
+              <div class="w-9 h-9 rounded-xl bg-emeraldPro/15 border border-emeraldPro/30 flex items-center justify-center text-base shrink-0">🩺</div>
+              <div>
+                <h2 class="font-display font-bold text-sm sm:text-base text-white">Dokter Tanaman & Auditor Energi AI</h2>
+                <p class="text-[11px] text-slate-400">Diagnosa multimodal kamera & telemetri presisi</p>
+              </div>
+            </div>
+            <button id="analyze-btn" onclick="triggerAnalysis()" class="w-full sm:w-auto justify-center px-4 py-2.5 sm:py-2 rounded-xl bg-emeraldPro hover:bg-emerald-400 text-slate-950 font-semibold text-xs flex items-center gap-1.5 shadow-lg shadow-emeraldPro/10 transition cursor-pointer">
+              <span>✨</span>
+              <span>Audit Kebun Sekarang</span>
+            </button>
+          </div>
+
+          <div id="chat-box" class="min-h-[380px] max-h-[620px] overflow-y-auto overflow-x-hidden bg-obsidian border border-white/10 rounded-xl p-3.5 sm:p-4 space-y-3 scroll-smooth">
+            <div class="flex items-start gap-2.5 sm:gap-3 w-full min-w-0 bg-elevated/80 border border-white/10 rounded-2xl rounded-tl-xs p-3 sm:p-3.5 text-xs sm:text-sm text-slate-200 leading-relaxed">
+              <span class="text-lg shrink-0">🥬</span>
+              <div class="flex-1 min-w-0 space-y-1.5 break-words">
+                <p class="font-semibold text-white">Halo! Saya Asisten Agronomi & Auditor Daya AGRI-SENSE.</p>
+                <p class="text-slate-300 text-xs">• Klik <b>Audit Kebun Sekarang</b> untuk mengevaluasi kesehatan daun dari ESP32-CAM, kebutuhan pekatan AB Mix (tandon 15L), serta estimasi biaya listrik.</p>
+                <p class="text-slate-300 text-xs">• Untuk area yang sulit dijangkau kamera utama, tekan ikon <b>📷 Foto HP</b> di bawah untuk menjepret tanaman dan bertanya langsung ke AI.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- PRATINJAU FOTO KAMERA HP SEBELUM DIKIRIM KE AI -->
+        <div id="hp-pending-preview" class="hidden mt-3 p-2.5 rounded-xl bg-elevated border border-aqua/30 flex items-center justify-between gap-3">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <img id="hp-pending-thumb" src="" alt="Preview HP" class="w-12 h-12 rounded-lg object-cover border border-white/15 shrink-0">
+            <div class="min-w-0">
+              <div class="text-xs font-semibold text-aqua truncate">Foto Kamera HP Siap Dianalisis</div>
+              <div class="text-[11px] text-slate-400 truncate">Tulis pertanyaan di bawah lalu tekan Kirim</div>
+            </div>
+          </div>
+          <button type="button" onclick="clearPendingHpPhoto()" class="px-2.5 py-1.5 rounded-lg bg-rosePro/15 hover:bg-rosePro/25 text-rosePro text-xs font-semibold cursor-pointer shrink-0">
+            Batal
+          </button>
+        </div>
+
+        <!-- INPUT CHAT + TOMBOL KAMERA HP -->
+        <div class="mt-3 flex items-center gap-2">
+          <button type="button" onclick="openHpCameraTrigger()" title="Jepret foto dengan kamera HP" class="px-3.5 py-2.5 rounded-xl bg-elevated hover:bg-white/10 border border-white/15 text-aqua font-semibold text-xs sm:text-sm transition cursor-pointer shrink-0 flex items-center gap-1.5">
+            <span>📷</span>
+            <span class="hidden sm:inline">Foto HP</span>
+          </button>
+          <input type="text" id="chat-input" onkeypress="if(event.key==='Enter') sendChatMessage()" placeholder="Tanya kondisi selada atau kirim foto dari HP..." class="flex-1 min-w-0 bg-obsidian border border-white/15 focus:border-emeraldPro rounded-xl px-4 py-2.5 text-xs sm:text-sm text-white placeholder-slate-500 focus:outline-none">
+          <button onclick="sendChatMessage()" class="px-5 py-2.5 rounded-xl bg-emeraldPro hover:bg-emerald-400 text-slate-950 font-semibold text-xs sm:text-sm transition cursor-pointer shrink-0">
+            Kirim
+          </button>
+        </div>
+      </section>
+
+    </div>
+
+  </main>
+
+  <!-- MOBILE BOTTOM NAVIGATION BAR -->
+  <nav class="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-panel/95 backdrop-blur-md border-t border-white/10 px-2 py-1.5 flex items-center justify-around">
+    <button onclick="scrollToSection('sec-sensor')" class="flex flex-col items-center justify-center py-1 px-3 rounded-lg text-slate-300 hover:text-emeraldPro active:bg-white/5 transition">
+      <span class="text-base leading-none">📊</span>
+      <span class="text-[10px] font-medium mt-1">Sensor</span>
+    </button>
+    <button onclick="scrollToSection('sec-camera')" class="flex flex-col items-center justify-center py-1 px-3 rounded-lg text-slate-300 hover:text-emeraldPro active:bg-white/5 transition">
+      <span class="text-base leading-none">📷</span>
+      <span class="text-[10px] font-medium mt-1">Kamera</span>
+    </button>
+    <button onclick="scrollToSection('sec-relay')" class="flex flex-col items-center justify-center py-1 px-3 rounded-lg text-slate-300 hover:text-emeraldPro active:bg-white/5 transition">
+      <span class="text-base leading-none">🎛️</span>
+      <span class="text-[10px] font-medium mt-1">Relay</span>
+    </button>
+    <button onclick="scrollToSection('sec-ai')" class="flex flex-col items-center justify-center py-1 px-3 rounded-lg text-slate-300 hover:text-emeraldPro active:bg-white/5 transition">
+      <span class="text-base leading-none">🩺</span>
+      <span class="text-[10px] font-medium mt-1">AI Dokter</span>
+    </button>
+  </nav>
+
+<script>
+  let consecutiveFailures = 0;
+  let isSimulatedFallback = false;
+  let toastTimer = null;
+  let pendingHpBlob = null;
+  let pendingHpDataUrl = null;
+  const TARIF_PLN_PER_KWH = 1444.70;
+  const TANK_CAPACITY_LITERS = 15.0;
+
+  let PHASE_CONFIGS = {
+    1: { name: 'Minggu 1 - Adaptasi Bibit', min_ppm: 400, max_ppm: 550, min_ph: 5.5, max_ph: 6.5 },
+    2: { name: 'Minggu 2-3 - Vegetatif Aktif', min_ppm: 560, max_ppm: 750, min_ph: 5.5, max_ph: 6.5 },
+    3: { name: 'Minggu 4-5 - Panen / Dewasa', min_ppm: 700, max_ppm: 840, min_ph: 5.5, max_ph: 6.5 }
+  };
+
+  // ================= FITUR KAMERA HP ON-DEMAND (SCAN & TANYA AI) =================
+  function openHpCameraTrigger() {
+    const inputEl = document.getElementById('hpCameraInput');
+    if (inputEl) {
+      inputEl.value = '';
+      inputEl.click();
+    }
+  }
+
+  function clearPendingHpPhoto() {
+    pendingHpBlob = null;
+    pendingHpDataUrl = null;
+    document.getElementById('hp-pending-preview').classList.add('hidden');
+    document.getElementById('chat-input').placeholder = "Tanya kondisi selada atau kirim foto dari HP...";
+  }
+
+  function handleHpPhotoSelected(event) {
+    const file = event.target.files[0];
+    if (!file) return;
+
+    showToast('Memproses foto kamera HP...', '📷');
+    const reader = new FileReader();
+    reader.onload = function(e) {
+      const img = new Image();
+      img.onload = function() {
+        const canvas = document.createElement('canvas');
+        const maxWidth = 1024;
+        const scale = img.width > maxWidth ? maxWidth / img.width : 1;
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.82);
+        pendingHpDataUrl = dataUrl;
+
+        // Perbarui langsung tampilan panel Kamera 2 di dashboard
+        const hpPanelImg = document.getElementById('img-cam-hp');
+        const hpOffline = document.getElementById('offline-cam-hp');
+        const hpStatus = document.getElementById('status-cam-hp');
+        if (hpPanelImg) {
+          hpPanelImg.src = dataUrl;
+          hpPanelImg.style.display = 'block';
+        }
+        if (hpOffline) hpOffline.style.display = 'none';
+        if (hpStatus) {
+          const waktu = new Date().toLocaleTimeString('id-ID', { hour12: false });
+          hpStatus.innerText = `Foto ${waktu}`;
+          hpStatus.className = 'font-mono text-[11px] text-emeraldPro';
+        }
+
+        // Tampilkan thumbnail di atas input chat dan arahkan layar ke kolom AI
+        document.getElementById('hp-pending-thumb').src = dataUrl;
+        document.getElementById('hp-pending-preview').classList.remove('hidden');
+
+        const chatInput = document.getElementById('chat-input');
+        chatInput.placeholder = "Tulis pertanyaan tentang foto ini (atau langsung tekan Kirim)...";
+        scrollToSection('sec-ai');
+        setTimeout(() => chatInput.focus(), 350);
+
+        canvas.toBlob(function(blob) {
+          pendingHpBlob = blob;
+        }, 'image/jpeg', 0.82);
+      };
+      img.src = e.target.result;
+    };
+    reader.readAsDataURL(file);
+  }
+
+  // ================= PENGATURAN FASE & TARGET =================
+  function syncPhaseDropdownLabels() {
+    const p1 = PHASE_CONFIGS[1];
+    const p2 = PHASE_CONFIGS[2];
+    const p3 = PHASE_CONFIGS[3];
+    if (p1) document.getElementById('opt-phase-1').innerText = `Minggu 1 · Adaptasi Bibit (${p1.min_ppm}–${p1.max_ppm} PPM)`;
+    if (p2) document.getElementById('opt-phase-2').innerText = `Minggu 2–3 · Vegetatif Aktif (${p2.min_ppm}–${p2.max_ppm} PPM)`;
+    if (p3) document.getElementById('opt-phase-3').innerText = `Minggu 4–5 · Panen / Dewasa (${p3.min_ppm}–${p3.max_ppm} PPM)`;
+  }
+
+  function loadTargetInputsForPhase() {
+    const phase = document.getElementById('cfg-target-phase').value;
+    const t = PHASE_CONFIGS[phase] || PHASE_CONFIGS[2];
+    document.getElementById('cfg-min-ppm').value = t.min_ppm;
+    document.getElementById('cfg-max-ppm').value = t.max_ppm;
+    document.getElementById('cfg-min-ph').value = t.min_ph ?? 5.5;
+    document.getElementById('cfg-max-ph').value = t.max_ph ?? 6.5;
+  }
+
+  async function saveTargetRangeConfig() {
+    const badge = document.getElementById('target-save-badge');
+    const phase = parseInt(document.getElementById('cfg-target-phase').value, 10);
+    const min_ppm = parseInt(document.getElementById('cfg-min-ppm').value, 10);
+    const max_ppm = parseInt(document.getElementById('cfg-max-ppm').value, 10);
+    const min_ph = parseFloat(document.getElementById('cfg-min-ph').value);
+    const max_ph = parseFloat(document.getElementById('cfg-max-ph').value);
+
+    if (isNaN(min_ppm) || isNaN(max_ppm) || min_ppm >= max_ppm) {
+      badge.innerText = 'Min PPM < Max PPM!';
+      badge.className = 'font-mono text-[10px] text-rosePro';
+      return;
+    }
+    if (isNaN(min_ph) || isNaN(max_ph) || min_ph >= max_ph) {
+      badge.innerText = 'Min pH < Max pH!';
+      badge.className = 'font-mono text-[10px] text-rosePro';
+      return;
+    }
+
+    badge.innerText = 'Menyimpan…';
+    badge.className = 'font-mono text-[10px] text-amberPro';
+
+    try {
+      const res = await fetch('/api/target-range', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phase, min_ppm, max_ppm, min_ph, max_ph })
+      });
+      const out = await res.json();
+      if (res.ok && out.status === 'success') {
+        if (out.phases) PHASE_CONFIGS = out.phases;
+        syncPhaseDropdownLabels();
+        badge.innerText = 'Tersimpan!';
+        badge.className = 'font-mono text-[10px] text-emeraldPro';
+        showToast(`Target Fase ${phase} (${min_ppm}–${max_ppm} PPM, pH ${min_ph}–${max_ph}) tersimpan`, '✅');
+        updateTelemetry();
+      } else {
+        badge.innerText = 'Gagal';
+        badge.className = 'font-mono text-[10px] text-rosePro';
+      }
+    } catch (e) {
+      PHASE_CONFIGS[phase] = { ...PHASE_CONFIGS[phase], min_ppm, max_ppm, min_ph, max_ph };
+      syncPhaseDropdownLabels();
+      badge.innerText = 'Lokal OK';
+      badge.className = 'font-mono text-[10px] text-amberPro';
+      showToast('Target disimpan (mode lokal)', 'ℹ️');
+    }
+  }
+
+  function showToast(msg, icon = 'ℹ️') {
+    const box = document.getElementById('toast-box');
+    document.getElementById('toast-icon').innerText = icon;
+    document.getElementById('toast-msg').innerText = msg;
+    box.classList.remove('hidden');
+    box.classList.add('flex');
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      box.classList.add('hidden');
+      box.classList.remove('flex');
+    }, 3000);
+  }
+
+  function scrollToSection(id) {
+    const el = document.getElementById(id);
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  function openLightbox(imgSrc, captionText) {
+    if (!imgSrc) return;
+    document.getElementById('lightbox-img').src = imgSrc;
+    document.getElementById('lightbox-cap').innerText = captionText || 'Klik di mana saja untuk menutup';
+    const modal = document.getElementById('lightbox-modal');
+    modal.classList.remove('hidden');
+    modal.classList.add('flex');
+  }
+
+  function closeLightbox() {
+    const modal = document.getElementById('lightbox-modal');
+    modal.classList.add('hidden');
+    modal.classList.remove('flex');
+  }
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeLightbox();
+  });
+
+  function formatCleanText(rawText) {
+    if (!rawText) return '';
+    return rawText
+      .replace(/^---+$/gm, '')
+      .replace(/^#{1,6}\s*(.+)$/gm, '<div class="font-bold text-emeraldPro mt-2.5 mb-1 text-xs sm:text-sm">$1</div>')
+      .replace(/\*\*(.+?)\*\*/g, '<b class="text-white">$1</b>')
+      .replace(/^\s*[\*\-]\s+/gm, '• ')
+      .replace(/[\*#]/g, '')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+  }
+
+  function buildPhotoStripHtml(capturedCameras, fallbackUrls) {
+    const ts = Date.now();
+    if (Array.isArray(capturedCameras) && capturedCameras.length > 0) {
+      const cards = capturedCameras.map(c => {
+        const cleanUrl = c.url.split('?')[0];
+        const fullUrl = `${cleanUrl}?t=${ts}`;
+        const label = c.label || 'Snapshot Kamera';
+        return `
+          <div class="bg-panel border border-white/10 rounded-xl p-2.5 min-w-0">
+            <img src="${fullUrl}" alt="${label}" onclick="openLightbox('${fullUrl}', '${label}')" class="w-full h-56 sm:h-64 object-cover rounded-lg cursor-zoom-in">
+            <div class="font-mono text-[11px] text-slate-400 mt-1.5 text-center truncate">${label} (klik untuk perbesar)</div>
+          </div>
+        `;
+      }).join('');
+      return `<div class="grid grid-cols-1 md:grid-cols-2 gap-3 my-2.5 w-full min-w-0">${cards}</div>`;
+    }
+
+    if (Array.isArray(fallbackUrls) && fallbackUrls.length > 0) {
+      const cards = fallbackUrls.map((u, idx) => {
+        const cleanUrl = u.split('?')[0];
+        const fullUrl = `${cleanUrl}?t=${ts}`;
+        const label = cleanUrl.includes('esp32') ? 'Kamera 1 · ESP32-CAM' : (cleanUrl.includes('hp') ? 'Kamera 2 · HP' : `Kamera ${idx + 1}`);
+        return `
+          <div class="bg-panel border border-white/10 rounded-xl p-2.5 min-w-0">
+            <img src="${fullUrl}" alt="${label}" onclick="openLightbox('${fullUrl}', '${label}')" class="w-full h-56 sm:h-64 object-cover rounded-lg cursor-zoom-in">
+            <div class="font-mono text-[11px] text-slate-400 mt-1.5 text-center truncate">${label} (klik untuk perbesar)</div>
+          </div>
+        `;
+      }).join('');
+      return `<div class="grid grid-cols-1 md:grid-cols-2 gap-3 my-2.5 w-full min-w-0">${cards}</div>`;
+    }
+    return '';
+  }
+
+  function syncCameraPanelsFromResponse(capturedCameras, fallbackUrls) {
+    const ts = Date.now();
+    if (Array.isArray(capturedCameras) && capturedCameras.length > 0) {
+      capturedCameras.forEach(c => {
+        const imgEl = document.getElementById(`img-cam-${c.cam}`);
+        const stEl = document.getElementById(`status-cam-${c.cam}`);
+        const cleanUrl = c.url.split('?')[0];
+        if (imgEl) {
+          imgEl.src = `${cleanUrl}?t=${ts}`;
+          imgEl.style.display = 'block';
+        }
+        if (stEl) {
+          stEl.innerText = 'Tersinkronisasi';
+          stEl.className = 'font-mono text-[11px] text-emeraldPro';
+        }
+      });
+      return;
+    }
+
+    if (Array.isArray(fallbackUrls)) {
+      fallbackUrls.forEach(u => {
+        const cleanUrl = u.split('?')[0];
+        if (cleanUrl.includes('esp32')) {
+          document.getElementById('img-cam-esp32').src = `${cleanUrl}?t=${ts}`;
+        } else if (cleanUrl.includes('hp')) {
+          document.getElementById('img-cam-hp').src = `${cleanUrl}?t=${ts}`;
+        }
+      });
+    }
+  }
+
+  const ctxChart = document.getElementById('telemetryChart').getContext('2d');
+  const telemetryChart = new Chart(ctxChart, {
+    type: 'line',
+    data: {
+      labels: [],
+      datasets: [
+        {
+          label: 'Nutrisi TDS (PPM)',
+          data: [],
+          borderColor: '#38bdf8',
+          backgroundColor: 'rgba(56, 189, 248, 0.12)',
+          yAxisID: 'y',
+          tension: 0.35,
+          fill: true,
+          pointRadius: 2
+        },
+        {
+          label: 'Daya Aktif (Watt)',
+          data: [],
+          borderColor: '#f59e0b',
+          backgroundColor: 'rgba(245, 158, 11, 0.12)',
+          yAxisID: 'y1',
+          tension: 0.35,
+          fill: false,
+          pointRadius: 2
+        }
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      animation: false,
+      interaction: { mode: 'index', intersect: false },
+      plugins: {
+        legend: { labels: { color: '#cbd5e1', font: { size: 11, family: 'Inter' } } }
+      },
+      scales: {
+        x: {
+          ticks: { color: '#64748b', maxTicksLimit: 10, font: { size: 10, family: 'JetBrains Mono' } },
+          grid: { color: 'rgba(255,255,255,0.04)' }
+        },
+        y: {
+          type: 'linear',
+          position: 'left',
+          title: { display: true, text: 'PPM', color: '#38bdf8', font: { size: 10 } },
+          ticks: { color: '#38bdf8', font: { size: 10, family: 'JetBrains Mono' } },
+          grid: { color: 'rgba(255,255,255,0.04)' }
+        },
+        y1: {
+          type: 'linear',
+          position: 'right',
+          title: { display: true, text: 'Watt', color: '#f59e0b', font: { size: 10 } },
+          ticks: { color: '#f59e0b', font: { size: 10, family: 'JetBrains Mono' } },
+          grid: { drawOnChartArea: false }
+        }
+      }
+    }
+  });
+
+  function updateChartData(history) {
+    if (!Array.isArray(history)) return;
+    const recent = history.slice(-30);
+    telemetryChart.data.labels = recent.map(item => item.time);
+    telemetryChart.data.datasets[0].data = recent.map(item => item.tds_ec);
+    telemetryChart.data.datasets[1].data = recent.map(item => item.power);
+    telemetryChart.update();
+  }
+
+  function renderEventLogs(logs) {
+    const container = document.getElementById('event-log-list');
+    if (!Array.isArray(logs) || logs.length === 0) return;
+    container.innerHTML = logs.map(item => {
+      let borderCls = 'border-l-2 border-aqua';
+      if (item.level === 'good') borderCls = 'border-l-2 border-emeraldPro';
+      if (item.level === 'warn') borderCls = 'border-l-2 border-amberPro';
+      return `
+        <div class="bg-card/80 ${borderCls} rounded px-2.5 py-1.5 flex gap-2 text-slate-300">
+          <span class="text-slate-500 shrink-0">[${item.time}]</span>
+          <span class="break-words">${item.msg}</span>
+        </div>
+      `;
+    }).join('');
+  }
+
+  async function toggleDrawer(open) {
+    const drawer = document.getElementById('ip-drawer');
+    const backdrop = document.getElementById('drawer-backdrop');
+    document.getElementById('save-ip-msg').innerText = '';
+    const badge = document.getElementById('target-save-badge');
+    if (badge) {
+      badge.innerText = 'Siap';
+      badge.className = 'font-mono text-[10px] text-slate-400';
+    }
+
+    if (open) {
+      try {
+        const [resCam, resTarget, resSys] = await Promise.all([
+          fetch('/api/cam-config'),
+          fetch('/api/target-range'),
+          fetch('/api/system-status')
+        ]);
+        if (resCam.ok) {
+          const cfg = await resCam.json();
+          document.getElementById('input-esp-ip').value = cfg.esp32_ip || '';
+        }
+        if (resTarget.ok) {
+          const tData = await resTarget.json();
+          if (tData.phases) {
+            PHASE_CONFIGS = tData.phases;
+            syncPhaseDropdownLabels();
+          }
+          if (tData.current_phase) {
+            document.getElementById('cfg-target-phase').value = String(tData.current_phase);
+          }
+        }
+        if (resSys.ok) {
+          const sys = await resSys.json();
+          document.getElementById('sys-db-count').innerText = `${sys.db_total_records || 0} baris`;
+          const gemEl = document.getElementById('sys-gemini-st');
+          gemEl.innerText = sys.gemini_configured ? 'Aktif (Valid)' : 'Belum Valid (.env)';
+          gemEl.className = sys.gemini_configured ? 'text-emeraldPro' : 'text-rosePro';
+          const mnt = Math.floor((sys.next_wa_report_seconds || 0) / 60);
+          document.getElementById('sys-wa-next').innerText = `${mnt} menit lagi`;
+        }
+      } catch (e) {}
+      loadTargetInputsForPhase();
+      backdrop.classList.remove('hidden');
+      drawer.classList.remove('-translate-x-full');
+    } else {
+      drawer.classList.add('-translate-x-full');
+      backdrop.classList.add('hidden');
+    }
+  }
+
+  async function saveCameraIPs() {
+    const espIp = document.getElementById('input-esp-ip').value.trim();
+    const msgEl = document.getElementById('save-ip-msg');
+    msgEl.innerText = 'Menyimpan konfigurasi...';
+
+    try {
+      const res = await fetch('/api/cam-config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ esp32_ip: espIp })
+      });
+      const data = await res.json();
+      if (data.status === 'success') {
+        msgEl.innerText = '✅ IP ESP32-CAM berhasil disimpan!';
+        showToast('Konfigurasi IP ESP32-CAM diperbarui', '✅');
+        captureSingleCamera('esp32');
+        setTimeout(() => toggleDrawer(false), 800);
+      }
+    } catch (e) {
+      msgEl.innerText = '⚠️ Mode pratinjau lokal (server tidak aktif).';
+    }
+  }
+
+  async function toggleDemoMode(enabled) {
+    try {
+      await fetch('/api/demo-mode', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enabled })
+      });
+      updateTelemetry();
+    } catch (e) {
+      showToast('Mode simulasi pratinjau aktif', '🧪');
+    }
+  }
+
+  async function changeGrowthPhase(phaseVal) {
+    try {
+      await fetch('/api/growth-phase', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phase: parseInt(phaseVal, 10) })
+      });
+      updateTelemetry();
+    } catch (e) {
+      showToast(`Target diubah ke Fase ${phaseVal}`, '🌱');
+    }
+  }
+
+  function downloadCsvReport() {
+    window.location.href = '/api/export-csv';
+  }
+
+  const RANGES = {
+    temp:  { min: 18, max: 35 },
+    hum:   { min: 40, max: 95 },
+    tds:   { min: 0,  max: 1200 },
+    water: { min: 15, max: 32 }
+  };
+
+  function setBar(id, value, range) {
+    const pct = Math.max(0, Math.min(100, ((value - range.min) / (range.max - range.min)) * 100));
+    const el = document.getElementById(id);
+    if (el) el.style.width = pct + '%';
+  }
+
+  function formatRupiah(angka) {
+    return 'Rp ' + Math.round(angka).toLocaleString('id-ID');
+  }
+
+  function setConnection(online, isDemo) {
+    const dot = document.getElementById('conn-dot');
+    const text = document.getElementById('conn-text');
+    if (isDemo) {
+      dot.className = 'w-2 h-2 rounded-full bg-amberPro animate-pulse';
+      text.innerText = 'Mode Simulasi Aktif';
+    } else if (online) {
+      dot.className = 'w-2 h-2 rounded-full bg-emeraldPro animate-pulse';
+      text.innerText = 'HiveMQ Terhubung';
+    } else {
+      dot.className = 'w-2 h-2 rounded-full bg-rosePro';
+      text.innerText = 'Offline / Pratinjau UI';
+    }
+  }
+
+  function setPhGauge(phVal, phase) {
+    const gauge = document.getElementById('ph-gauge');
+    const statusEl = document.getElementById('ph-status');
+    const target = PHASE_CONFIGS[phase] || PHASE_CONFIGS[2];
+    const minPh = parseFloat(target.min_ph ?? 5.5);
+    const maxPh = parseFloat(target.max_ph ?? 6.5);
+
+    const pct = Math.max(5, Math.min(100, (phVal / 14) * 100));
+    let color, label, cls;
+
+    if (phVal >= minPh && phVal <= maxPh) {
+      color = '#10b981'; label = `Ideal (${minPh.toFixed(1)}–${maxPh.toFixed(1)})`; cls = 'good';
+    } else if (phVal > 0 && phVal < minPh) {
+      color = '#f59e0b'; label = `Asam (<${minPh.toFixed(1)})`; cls = 'warn';
+    } else {
+      color = '#f43f5e'; label = `Basa (>${maxPh.toFixed(1)})`; cls = 'warn';
+    }
+
+    gauge.style.setProperty('--pct', pct);
+    gauge.style.setProperty('--gcolor', color);
+    document.getElementById('ph').innerText = phVal.toFixed(1);
+    statusEl.innerText = label;
+    statusEl.style.background = color + '22';
+    statusEl.style.color = color;
+    return cls;
+  }
+
+  function updateStatusPill(phCls, tdsValue, waterTemp, phase, waterPct) {
+    const pills = [document.getElementById('status-pill'), document.getElementById('status-pill-mobile')];
+    const target = PHASE_CONFIGS[phase] || PHASE_CONFIGS[2];
+    const minPpm = parseInt(target.min_ppm ?? 560);
+    const maxPpm = parseInt(target.max_ppm ?? 750);
+
+    let text = `Ideal Fase ${phase} (${minPpm}–${maxPpm} PPM)`;
+    let isWarn = false;
+
+    if (waterPct > 0 && waterPct <= 20) {
+      isWarn = true;
+      text = `⚠️ Air tandon menipis (${waterPct}%), segera isi ulang!`;
+    } else if (waterTemp > 26) {
+      isWarn = true;
+      text = '⚠️ Suhu air tinggi (>26°C), selada rentan layu';
+    } else if (phCls === 'warn') {
+      isWarn = true;
+      text = '⚠️ pH larutan di luar rentang target';
+    } else if (tdsValue > maxPpm) {
+      isWarn = true;
+      text = `⚠️ TDS tinggi (>${maxPpm} PPM), waspada tipburn`;
+    } else if (tdsValue > 0 && tdsValue < minPpm) {
+      isWarn = true;
+      text = `⚠️ TDS rendah (<${minPpm} PPM untuk fase ini)`;
+    }
+
+    pills.forEach(pill => {
+      if (!pill) return;
+      pill.innerText = text;
+      if (isWarn) {
+        pill.className = pill.id === 'status-pill'
+          ? 'hidden md:flex items-center px-3 py-1.5 rounded-full text-xs font-mono bg-rosePro/15 border border-rosePro/35 text-rose-200'
+          : 'md:hidden px-3.5 py-2 rounded-xl text-xs font-mono bg-rosePro/15 border border-rosePro/35 text-rose-200 text-center';
+      } else {
+        pill.className = pill.id === 'status-pill'
+          ? 'hidden md:flex items-center px-3 py-1.5 rounded-full text-xs font-mono bg-emeraldPro/15 border border-emeraldPro/35 text-emerald-200'
+          : 'md:hidden px-3.5 py-2 rounded-xl text-xs font-mono bg-emeraldPro/15 border border-emeraldPro/35 text-emerald-200 text-center';
+      }
+    });
+  }
+
+  function updateTankAndMixerUI(data, currentPhase) {
+    const rawLiters = parseFloat(data.water_liters) || 0;
+    const liters = Math.min(TANK_CAPACITY_LITERS, Math.max(0, rawLiters));
+    const pct = data.water_percent !== undefined && data.water_percent !== null
+      ? Math.min(100, Math.max(0, parseInt(data.water_percent)))
+      : Math.round((liters / TANK_CAPACITY_LITERS) * 100);
+    const tdsNow = parseInt(data.tds_ec) || 0;
+
+    document.getElementById('water-liters').innerText = liters.toFixed(1);
+    document.getElementById('water-pct').innerText = pct;
+
+    const waveFill = document.getElementById('water-wave-fill');
+    const badgeEl = document.getElementById('water-level-badge');
+    waveFill.style.height = pct + '%';
+
+    if (pct > 0 && pct <= 20) {
+      waveFill.classList.add('low');
+      badgeEl.className = 'px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-rosePro/15 text-rosePro';
+      badgeEl.innerText = 'Air Menipis!';
+    } else {
+      waveFill.classList.remove('low');
+      badgeEl.className = 'px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emeraldPro/15 text-emeraldPro';
+      badgeEl.innerText = 'Level Aman';
+    }
+
+    const target = PHASE_CONFIGS[currentPhase] || PHASE_CONFIGS[2];
+    const minPpm = parseInt(target.min_ppm ?? 560);
+    const maxPpm = parseInt(target.max_ppm ?? 750);
+    const targetMid = Math.round((minPpm + maxPpm) / 2);
+    const hintEl = document.getElementById('dosing-hint');
+    if (liters <= 0) {
+      hintEl.innerText = 'Menunggu pembacaan tinggi air dari sensor HC-SR04...';
+    } else if (tdsNow >= minPpm) {
+      hintEl.innerText = `Air terisi ${liters.toFixed(1)}/15 L: Kadar nutrisi (${tdsNow} PPM) mencukupi target fase ini.`;
+    } else {
+      const deficit = Math.max(0, targetMid - tdsNow);
+      const abMl = ((deficit / 100) * liters).toFixed(1);
+      hintEl.innerText = `Air terisi ${liters.toFixed(1)}/15 L: Butuh ±${abMl} mL pekatan A & B ke ${targetMid} PPM, lalu aduk 15d.`;
+    }
+
+    const mixerSt = document.getElementById('mixer-status-text');
+    if (data.pumps && data.pumps.mixer) {
+      mixerSt.innerText = 'Mengaduk...';
+      mixerSt.className = 'font-mono text-[11px] text-emeraldPro';
+    } else {
+      mixerSt.innerText = 'Standby';
+      mixerSt.className = 'font-mono text-[11px] text-slate-400';
+    }
+  }
+
+  async function triggerMixer(startState, durationSec) {
+    const mixerSt = document.getElementById('mixer-status-text');
+    mixerSt.innerText = startState ? `Mengaduk (${durationSec}d)...` : 'Stop...';
+    mixerSt.className = 'font-mono text-[11px] text-amberPro';
+
+    try {
+      await fetch('/api/pump-control', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pump: 'mixer', state: startState, duration: durationSec })
+      });
+    } catch (e) {
+      showToast(startState ? `Simulasi: Servo mengaduk ${durationSec} detik` : 'Simulasi: Servo dihentikan', '🌀');
+    } finally {
+      updateTelemetry();
+    }
+  }
+
+  function renderPumps(pumps) {
+    const keys = ['main', 'nut_a', 'nut_b', 'ph_up', 'ph_down', 'aux_1', 'aux_2', 'aux_3', 'auto_dosing'];
+    keys.forEach(key => {
+      const sw = document.getElementById(`sw-${key}`);
+      const sub = document.getElementById(`sub-${key}`);
+      const isOn = !!pumps[key];
+      if (sw) sw.checked = isOn;
+      if (sub) {
+        if (key === 'main') sub.innerText = isOn ? 'Aktif 24J' : 'Mati';
+        else if (key === 'auto_dosing') sub.innerText = isOn ? 'Otomatis aktif' : 'Kontrol manual';
+        else if (key === 'aux_1') sub.innerText = isOn ? 'Lampu ON' : 'OFF';
+        else if (key.startsWith('aux_')) sub.innerText = isOn ? 'ON' : 'OFF';
+        else sub.innerText = isOn ? 'Menyuntik' : 'OFF';
+      }
+    });
+
+    const phBtn = document.getElementById('btn-check-ph');
+    if (phBtn) {
+      if (pumps.check_ph) {
+        phBtn.disabled = true;
+        phBtn.innerText = '⏳ Ukur pH…';
+      } else {
+        phBtn.disabled = false;
+        phBtn.innerText = '🔬 Cek pH (5d)';
+      }
+    }
+  }
+
+  async function togglePump(pumpKey, nextState) {
+    const sw = document.getElementById(`sw-${pumpKey}`);
+    const sub = document.getElementById(`sub-${pumpKey}`);
+    if (sw) sw.disabled = true;
+    if (sub) sub.innerText = nextState ? 'Menyalakan…' : 'Mematikan…';
+
+    if (pumpKey === 'check_ph') {
+      const phBtn = document.getElementById('btn-check-ph');
+      if (phBtn) {
+        phBtn.disabled = true;
+        phBtn.innerText = '⏳ Ukur pH…';
+      }
+    }
+
+    try {
+      await fetch('/api/pump-control', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pump: pumpKey, state: nextState })
+      });
+    } catch (e) {
+      showToast(`Perintah relay [${pumpKey.toUpperCase()}]: ${nextState ? 'ON' : 'OFF'}`, '🎛️');
+      if (sub) sub.innerText = nextState ? 'ON (Lokal)' : 'OFF';
+    } finally {
+      if (sw) sw.disabled = false;
+      if (!isSimulatedFallback) updateTelemetry();
+    }
+  }
+
+  async function captureSingleCamera(camType) {
+    if (camType === 'hp') {
+      openHpCameraTrigger();
+      return;
+    }
+
+    const btnEl = document.getElementById('btn-snap-esp32');
+    const statusEl = document.getElementById('status-cam-esp32');
+    const imgEl = document.getElementById('img-cam-esp32');
+
+    if (btnEl) {
+      btnEl.disabled = true;
+      btnEl.innerText = '⏳ Mengambil gambar…';
+    }
+    if (statusEl) {
+      statusEl.innerText = 'Memotret…';
+      statusEl.className = 'font-mono text-[11px] text-amberPro';
+    }
+
+    try {
+      const res = await fetch('/api/get-snapshot?cam=esp32');
+      const data = await res.json();
+      if (res.ok && data.status === 'success') {
+        const cleanUrl = data.image_url.split('?')[0];
+        imgEl.src = `${cleanUrl}?t=${Date.now()}`;
+        imgEl.style.display = 'block';
+        if (statusEl) {
+          const waktu = data.timestamp || new Date().toLocaleTimeString('id-ID', { hour12: false });
+          statusEl.innerText = `Update ${waktu}`;
+          statusEl.className = 'font-mono text-[11px] text-emeraldPro';
+        }
+      } else {
+        if (statusEl) {
+          statusEl.innerText = 'Offline / Gagal';
+          statusEl.className = 'font-mono text-[11px] text-rosePro';
+        }
+      }
+    } catch (e) {
+      if (statusEl) {
+        statusEl.innerText = 'Offline';
+        statusEl.className = 'font-mono text-[11px] text-slate-500';
+      }
+    } finally {
+      if (btnEl) {
+        btnEl.disabled = false;
+        btnEl.innerText = '📸 Ambil Snapshot ESP32';
+      }
+    }
+  }
+
+  function applyMockTelemetry() {
+    isSimulatedFallback = true;
+    const now = new Date();
+    const mockHistory = Array.from({ length: 15 }, (_, i) => {
+      const d = new Date(now.getTime() - (14 - i) * 60000);
+      return {
+        time: d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }),
+        tds_ec: 635 + Math.round(Math.sin(i) * 18),
+        power: 34 + Math.round(Math.cos(i) * 3)
+      };
+    });
+
+    const data = {
+      temperature: 26.4,
+      humidity: 68,
+      tds_ec: 642,
+      water_temp: 23.8,
+      ph_level: 6.1,
+      water_liters: 11.4,
+      water_percent: 76,
+      voltage: 221.4,
+      current: 0.16,
+      power: 35.2,
+      energy: 1.428,
+      phase: 2,
+      demo_mode: true,
+      pumps: { main: true, nut_a: false, nut_b: false, ph_up: false, ph_down: false, aux_1: true, aux_2: false, aux_3: false, auto_dosing: true, mixer: false, check_ph: false },
+      history: mockHistory,
+      logs: [
+        { time: now.toLocaleTimeString('id-ID', { hour12: false }), msg: 'Telemetri sensor stabil (Fase 2 Vegetatif)', level: 'good' },
+        { time: '22:15:04', msg: 'Auto-Dosing: Kadar TDS optimal pada 642 PPM', level: 'good' },
+        { time: '21:40:12', msg: 'Lampu Growlight CH6 aktif terjadwal', level: '' }
+      ]
+    };
+    renderTelemetryPayload(data);
+  }
+
+  function renderTelemetryPayload(data) {
+    if (data.phases) {
+      PHASE_CONFIGS = data.phases;
+      syncPhaseDropdownLabels();
+    }
+
+    document.getElementById('temp').innerText = data.temperature;
+    document.getElementById('hum').innerText = data.humidity;
+    document.getElementById('tds').innerText = data.tds_ec;
+    document.getElementById('water-temp').innerText = data.water_temp;
+
+    document.getElementById('volt').innerText = data.voltage;
+    document.getElementById('amp').innerText = data.current;
+    document.getElementById('watt').innerText = data.power;
+
+    const energyKwh = parseFloat(data.energy) || 0;
+    const biayaRupiah = energyKwh * TARIF_PLN_PER_KWH;
+    document.getElementById('kwh').innerText = energyKwh.toFixed(3);
+    document.getElementById('cost-rp').innerText = formatRupiah(biayaRupiah);
+
+    setBar('bar-temp', data.temperature, RANGES.temp);
+    setBar('bar-hum', data.humidity, RANGES.hum);
+    setBar('bar-tds', data.tds_ec, RANGES.tds);
+    setBar('bar-water', data.water_temp, RANGES.water);
+
+    const currentPhase = data.phase || 2;
+    const phaseSelect = document.getElementById('growth-phase');
+    if (phaseSelect && document.activeElement !== phaseSelect) {
+      phaseSelect.value = String(currentPhase);
+    }
+
+    const demoSw = document.getElementById('sw-demo-mode');
+    if (demoSw) demoSw.checked = !!data.demo_mode;
+
+    updateTankAndMixerUI(data, currentPhase);
+
+    const phCls = setPhGauge(data.ph_level || 7.0, currentPhase);
+    updateStatusPill(phCls, data.tds_ec, data.water_temp, currentPhase, parseInt(data.water_percent) || 0);
+
+    if (data.pumps) renderPumps(data.pumps);
+    if (data.history) updateChartData(data.history);
+    if (data.logs) renderEventLogs(data.logs);
+  }
+
+  async function updateTelemetry() {
+    try {
+      const res = await fetch('/api/telemetry');
+      if (!res.ok) throw new Error('HTTP error');
+      const data = await res.json();
+      isSimulatedFallback = false;
+      renderTelemetryPayload(data);
+      consecutiveFailures = 0;
+      setConnection(true, !!data.demo_mode);
+    } catch (e) {
+      consecutiveFailures++;
+      if (consecutiveFailures >= 1) {
+        setConnection(false, false);
+        applyMockTelemetry();
+      }
+    }
+  }
+
+  async function triggerAnalysis() {
+    const chatBox = document.getElementById('chat-box');
+    const btn = document.getElementById('analyze-btn');
+    btn.disabled = true;
+    btn.innerHTML = '<span>⏳</span><span>Menganalisis…</span>';
+
+    const loadingId = 'load-' + Date.now();
+    chatBox.innerHTML += `
+      <div id="${loadingId}" class="flex items-start gap-2.5 w-full min-w-0 bg-elevated/80 border border-white/10 rounded-2xl rounded-tl-xs p-3.5 text-xs text-slate-300">
+        <span class="text-base shrink-0">🥬</span>
+        <span class="min-w-0 break-words">📸 Mengambil foto kamera & melakukan audit nutrisi (TDS/pH), fase selada, serta biaya listrik PZEM-004T…</span>
+      </div>`;
+    chatBox.scrollTop = chatBox.scrollHeight;
+
+    try {
+      const startRes = await fetch('/api/analyze-plant');
+      if (!startRes.ok) throw new Error("HTTP " + startRes.status);
+      let data = null;
+      for (let i = 0; i < 30; i++) {
+        await new Promise(r => setTimeout(r, 2000));
+        const stRes = await fetch('/api/analyze-status');
+        if (!stRes.ok) continue;
+        const stJson = await stRes.json();
+        if (stJson.status === "done") {
+          data = stJson.result;
+          break;
+        } else if (stJson.status === "error") {
+          data = { error: stJson.error };
+          break;
+        }
+      }
+      if (!data) throw new Error("Waktu analisis AI habis (60 detik).");
+      const loadElem = document.getElementById(loadingId);
+
+      if (data.error) {
+        loadElem.innerHTML = `<span class="text-base shrink-0">⚠️</span><span class="min-w-0 break-words">Error: ${formatCleanText(data.error)}</span>`;
+      } else {
+        let photosHtml = "";
+        try {
+          if (typeof syncCameraPanelsFromResponse === "function") {
+            syncCameraPanelsFromResponse(data.captured_cameras, data.captured_urls);
+          }
+          if (typeof buildPhotoStripHtml === "function") {
+            photosHtml = buildPhotoStripHtml(data.captured_cameras, data.captured_urls) || "";
+          }
+        } catch (uiErr) {
+          console.warn("UI camera sync warning:", uiErr);
+        }
+        const safeText = typeof formatCleanText === "function" ? formatCleanText(data.analysis || "") : (data.analysis || "");
+        loadElem.className = 'flex items-start gap-2.5 w-full min-w-0 overflow-hidden bg-elevated border border-emeraldPro/30 rounded-2xl p-3.5 sm:p-4 text-xs sm:text-sm text-slate-200 leading-relaxed';
+        loadElem.innerHTML = `<span class="text-lg shrink-0">🩺</span><div class="flex-1 min-w-0 break-words"><div class="font-bold text-emeraldPro mb-1">Hasil Diagnosa Selada Hijau & Audit Biaya Listrik</div>${photosHtml}<div class="whitespace-pre-line break-words">${safeText}</div></div>`;
+      }
+    } catch (e) {
+      document.getElementById(loadingId).innerHTML = `<span class="text-base shrink-0">⚠️</span><span class="min-w-0 break-words">Gagal memproses respons AI: <code>${e.message || e}</code>. Pastikan koneksi tunnel stabil.</span>`;
+    } finally {
+      btn.disabled = false;
+      btn.innerHTML = '<span>✨</span><span>Audit Kebun Sekarang</span>';
+      chatBox.scrollTop = chatBox.scrollHeight;
+    }
+  }
+
+  async function sendChatMessage() {
+    const input = document.getElementById('chat-input');
+    const text = input.value.trim();
+    const hasPhoto = !!pendingHpBlob;
+
+    if (!text && !hasPhoto) return;
+
+    const chatBox = document.getElementById('chat-box');
+    const displayPrompt = text || 'Tolong periksa kondisi tanaman pada foto dari kamera HP ini.';
+
+    // Tampilkan pesan pengguna (beserta foto HP jika ada)
+    const userImgHtml = hasPhoto && pendingHpDataUrl
+      ? `<img src="${pendingHpDataUrl}" onclick="openLightbox(this.src, 'Foto Kamera HP')" class="w-full max-h-52 object-cover rounded-xl mb-2 border border-white/15 cursor-zoom-in">`
+      : '';
+
+    chatBox.innerHTML += `
+      <div class="ml-auto max-w-[85%] min-w-0 break-words bg-emeraldPro/15 border border-emeraldPro/30 text-slate-100 rounded-2xl rounded-tr-xs px-4 py-2.5 text-xs sm:text-sm">
+        ${userImgHtml}
+        <div>${displayPrompt}</div>
+      </div>`;
+    input.value = '';
+    chatBox.scrollTop = chatBox.scrollHeight;
+
+    const loadingId = 'load-' + Date.now();
+    chatBox.innerHTML += `
+      <div id="${loadingId}" class="flex items-start gap-2.5 w-full min-w-0 bg-elevated/80 border border-white/10 rounded-2xl rounded-tl-xs p-3.5 text-xs text-slate-300">
+        <span class="text-base shrink-0">🥬</span>
+        <span class="min-w-0 break-words">${hasPhoto ? '📱 Mengunggah foto HP & menganalisis kondisi tanaman bersama data sensor…' : 'Menganalisis telemetri sensor…'}</span>
+      </div>`;
+    chatBox.scrollTop = chatBox.scrollHeight;
+
+    // Jika pengguna melampirkan foto dari Kamera HP, kirim ke /api/ask-camera
+    if (hasPhoto) {
+      const formData = new FormData();
+      formData.append('image', pendingHpBlob, 'cam_hp.jpg');
+      formData.append('question', text);
+      clearPendingHpPhoto();
+
+      try {
+        const res = await fetch('/api/ask-camera', {
+          method: 'POST',
+          body: formData
+        });
+        const data = await res.json();
+
+        // Sinkronkan ulang gambar Kamera 2 dengan URL terbaru dari server
+        if (data.image_url) {
+          const cleanUrl = data.image_url.split('?')[0];
+          const hpImgEl = document.getElementById('img-cam-hp');
+          if (hpImgEl) hpImgEl.src = `${cleanUrl}?t=${Date.now()}`;
+        }
+
+        document.getElementById(loadingId).innerHTML = `<span class="text-base shrink-0">🩺</span><div class="flex-1 min-w-0 whitespace-pre-line break-words">${formatCleanText(data.reply || data.error)}</div>`;
+      } catch (e) {
+        document.getElementById(loadingId).innerHTML = `<span class="text-base shrink-0">⚠️</span><span class="min-w-0 break-words">Gagal mengirim foto kamera HP ke server Flask.</span>`;
+      }
+      chatBox.scrollTop = chatBox.scrollHeight;
+      return;
+    }
+
+    // Jika hanya pertanyaan teks biasa (atau meminta foto ESP32-CAM)
+    const lower = text.toLowerCase();
+    const wantsPhoto = lower.includes('foto') || lower.includes('gambar') || lower.includes('kamera');
+    if (wantsPhoto) {
+      document.getElementById(loadingId).innerHTML = `<span class="text-base shrink-0">🥬</span><span class="min-w-0 break-words">📸 Mengambil foto terbaru & menganalisis…</span>`;
+    }
+
+    try {
+      const res = await fetch('/api/chat-plant', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: text })
+      });
+      const data = await res.json();
+      if (data.photo_attached) {
+        syncCameraPanelsFromResponse(data.captured_cameras, data.captured_urls);
+      }
+      const photosHtml = buildPhotoStripHtml(data.captured_cameras, data.captured_urls);
+      document.getElementById(loadingId).innerHTML = `<span class="text-base shrink-0">🥬</span><div class="flex-1 min-w-0 whitespace-pre-line break-words">${photosHtml}${formatCleanText(data.reply || data.error)}</div>`;
+    } catch (e) {
+      document.getElementById(loadingId).innerHTML = `<span class="text-base shrink-0">⚠️</span><span class="min-w-0 break-words">Gagal terhubung ke server Flask (<code>app.py</code>).</span>`;
+    }
+    chatBox.scrollTop = chatBox.scrollHeight;
+  }
+
+  // Muat gambar terbaru yang sudah tersimpan di server saat halaman dibuka (anti-cache)
+  window.addEventListener('DOMContentLoaded', () => {
+    const ts = Date.now();
+    const espImg = document.getElementById('img-cam-esp32');
+    const hpImg = document.getElementById('img-cam-hp');
+    if (espImg) espImg.src = `/static/cam_esp32.jpg?t=${ts}`;
+    if (hpImg) hpImg.src = `/static/cam_hp.jpg?t=${ts}`;
+  });
+
+  captureSingleCamera('esp32');
+  setInterval(updateTelemetry, 2000);
+  updateTelemetry();
+</script>
+
+<script>
+async function testWhatsAppNotif() {
+  const btn = document.getElementById("btn-test-wa");
+  const ori = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = "Mengirim...";
+  try {
+    const res = await fetch("/api/send-wa", { method: "POST" });
+    const data = await res.json();
+    if (res.ok && data.status === "success") {
+      alert("✅ Laporan test WhatsApp berhasil dikirim!");
+    } else {
+      alert("⚠️ Gagal mengirim WA: " + (data.message || "Cek WA_PHONE & WA_API_KEY di .env"));
+    }
+  } catch (err) {
+    alert("❌ Error koneksi server: " + err);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = ori;
+  }
+}
+</script>
+
+<script>
+let lastAiHistoryHash = "";
+async function syncSharedAiHistory() {
+  try {
+    const res = await fetch("/api/ai-history");
+    if (!res.ok) return;
+    const data = await res.json();
+    const list = data.history || [];
+    const currentHash = list.map(x => x.id).join(",");
+    if (!currentHash || currentHash === lastAiHistoryHash) return;
+    lastAiHistoryHash = currentHash;
+
+    const chatBox = document.getElementById("chat-box");
+    if (!chatBox) return;
+
+    // Pertahankan kartu sapaan pertama, ganti riwayat di bawahnya dengan 3 terakhir dari server
+    const welcomeCard = chatBox.firstElementChild ? chatBox.firstElementChild.outerHTML : "";
+    let html = welcomeCard;
+    for (const item of list) {
+      const qSafe = typeof formatCleanText === "function" ? formatCleanText(item.question || "") : (item.question || "");
+      const aSafe = typeof formatCleanText === "function" ? formatCleanText(item.answer || "") : (item.answer || "");
+      const imgTag = item.image_url ? `<img src="${item.image_url}" class="max-h-40 rounded-lg mb-2 border border-white/10">` : "";
+      html += `
+        <div class="flex justify-end w-full">
+          <div class="max-w-[85%] bg-emeraldPro/20 border border-emeraldPro/35 rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm text-white">
+            ${imgTag}
+            <div class="whitespace-pre-line break-words">${qSafe}</div>
+            <div class="text-[10px] text-emeraldPro/80 text-right mt-1">${item.time || ""}</div>
+          </div>
+        </div>
+        <div class="flex items-start gap-2.5 w-full min-w-0 overflow-hidden bg-elevated border border-emeraldPro/30 rounded-2xl p-3.5 sm:p-4 text-xs sm:text-sm text-slate-200 leading-relaxed">
+          <span class="text-lg shrink-0">🩺</span>
+          <div class="flex-1 min-w-0 break-words">
+            <div class="font-bold text-emeraldPro mb-1">${item.title || "Asisten Agronomi AGRI-SENSE"}</div>
+            <div class="whitespace-pre-line break-words">${aSafe}</div>
+          </div>
+        </div>`;
+    }
+    chatBox.innerHTML = html;
+    chatBox.scrollTop = chatBox.scrollHeight;
+  } catch (e) {}
+}
+setInterval(syncSharedAiHistory, 3000);
+document.addEventListener("DOMContentLoaded", syncSharedAiHistory);
+</script>
+</body>
+</html>

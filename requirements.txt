@@ -1,0 +1,7 @@
+flask
+flask-cors
+gunicorn
+paho-mqtt
+requests
+pillow
+python-dotenv
