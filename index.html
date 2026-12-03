@@ -399,7 +399,7 @@
                 <span class="absolute bottom-2.5 right-2.5 z-10 px-2 py-0.5 rounded bg-black/70 text-[10px] font-mono text-slate-300 border border-white/10 pointer-events-none">🔍 Zoom</span>
                 <img id="img-cam-esp32" src="/static/cam_esp32.jpg" alt="ESP32-CAM"
                      onclick="openLightbox(this.src, 'Kamera 1 · ESP32-CAM OV3660 (Close-up Daun Selada)')"
-                     onload="document.getElementById('offline-cam-esp32').style.display='none'; this.style.display='block';"
+                     onload="document.getElementById('offline-cam-esp32').style.display='none'; this.style.display='block'; const st=document.getElementById('status-cam-esp32'); if(st){st.innerText='Online'; st.className='font-mono text-[11px] text-emeraldPro';}"
                      onerror="this.style.display='none'; document.getElementById('offline-cam-esp32').style.display='flex';"
                      class="w-full h-full object-cover cursor-zoom-in group-hover:scale-[1.02] transition-transform duration-300">
                 <div id="offline-cam-esp32" class="flex flex-col items-center justify-center text-center p-4 text-xs text-slate-400 gap-2">
@@ -1218,7 +1218,7 @@
       if (data.status === 'success') {
         msgEl.innerText = '✅ IP ESP32-CAM berhasil disimpan!';
         showToast('Konfigurasi IP ESP32-CAM diperbarui', '✅');
-        captureSingleCamera('esp32');
+        // Auto-load foto terakhir dilakukan via DOMContentLoaded
         setTimeout(() => toggleDrawer(false), 800);
       }
     } catch (e) {
@@ -1478,6 +1478,18 @@
     } finally {
       if (sw) sw.disabled = false;
       if (!isSimulatedFallback) updateTelemetry();
+    }
+  }
+
+  function markEsp32CamOnline(labelText = "Online") {
+    const offEl = document.getElementById("offline-cam-esp32");
+    const imgEl = document.getElementById("img-cam-esp32");
+    const stEl = document.getElementById("status-cam-esp32");
+    if (offEl) offEl.style.display = "none";
+    if (imgEl) imgEl.style.display = "block";
+    if (stEl) {
+      stEl.innerText = labelText;
+      stEl.className = "font-mono text-[11px] text-emeraldPro";
     }
   }
 
@@ -1785,7 +1797,22 @@
     if (hpImg) hpImg.src = `/static/cam_hp.jpg?t=${ts}`;
   });
 
-  captureSingleCamera('esp32');
+  // Auto-load foto terakhir dilakukan via DOMContentLoaded
+  let lastKnownEsp32CamTs = 0;
+  setInterval(async () => {
+    try {
+      const r = await fetch('/api/telemetry');
+      const d = await r.json();
+      if (d.esp32_cam_has_photo || (d.esp32_cam_last_ts && d.esp32_cam_last_ts > 0)) {
+        markEsp32CamOnline("Online");
+      }
+      if (d.esp32_cam_last_ts && d.esp32_cam_last_ts > lastKnownEsp32CamTs) {
+        lastKnownEsp32CamTs = d.esp32_cam_last_ts;
+        const img = document.getElementById('img-cam-esp32');
+        if (img) img.src = `/static/cam_esp32.jpg?t=${Date.now()}`;
+      }
+    } catch (e) {}
+  }, 3000);
   setInterval(updateTelemetry, 2000);
   updateTelemetry();
 </script>

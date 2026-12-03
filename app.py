@@ -444,16 +444,14 @@ def cleanup_old_snapshots():
     except Exception as e:
         print(f"[CLEANUP ERROR] {e}")
 
-def request_remote_snapshot(cam_type="esp32", is_hourly=False, wait_timeout=12.0):
+def request_remote_snapshot(cam_type="esp32", is_hourly=False, wait_timeout=25.0):
     prev_ts = LAST_UPLOAD_TS.get(cam_type, 0.0)
     tunnel_base = os.getenv("PUBLIC_TUNNEL_URL", "https://agrisense.serveousercontent.com").rstrip("/")
     cmd_payload = {
-        "cmd": "capture",
-        "action": "capture",
+        "cmd": "snap_hourly" if is_hourly else "snap_now",
         "cam": cam_type,
-        "target": cam_type,
-        "hourly": is_hourly,
-        "upload_url": f"{tunnel_base}/api/upload-cam?cam={cam_type}&hourly={1 if is_hourly else 0}",
+        "hourly": 1 if is_hourly else 0,
+        "tunnel_url": tunnel_base,
         "ts": int(time.time())
     }
 
@@ -498,7 +496,7 @@ def capture_and_archive_esp32_hourly():
         pass
 
     # 2. Jika beda Wi-Fi (Sekolah <-> Rumah), picu upload lewat MQTT + Tunnel
-    ok = request_remote_snapshot("esp32", is_hourly=True, wait_timeout=12.0)
+    ok = request_remote_snapshot("esp32", is_hourly=True, wait_timeout=25.0)
     if ok:
         return True, latest_hourly_snapshot_file
 
@@ -523,41 +521,33 @@ threading.Thread(target=hourly_esp32_snapshot_loop, daemon=True).start()
 
 @app.route('/api/upload-snapshot', methods=['POST'])
 def upload_snapshot():
-    global latest_hourly_snapshot_file
-    cam_type = request.args.get('cam', 'esp32').lower()
-    is_hourly = request.args.get('hourly', '0') == '1'
-    live_filename = 'cam_esp32.jpg' if cam_type == 'esp32' else 'cam_hp.jpg'
-    live_path = os.path.join(STATIC_DIR, live_filename)
+    cam_type = (request.args.get("cam") or request.form.get("cam") or "esp32").strip().lower()
+    if cam_type not in ("esp32", "hp"):
+        cam_type = "esp32"
+    is_hourly = str(request.args.get("hourly") or request.form.get("hourly") or "0") == "1"
 
-    img_bytes = None
-    if 'image' in request.files:
-        img_bytes = request.files['image'].read()
-    elif request.data:
-        img_bytes = request.data
+    img_bytes = request.get_data(cache=False, as_text=False)
+    if (not img_bytes or len(img_bytes) < 200) and "image" in request.files:
+        img_bytes = request.files["image"].read()
+    if (not img_bytes or len(img_bytes) < 200) and "file" in request.files:
+        img_bytes = request.files["file"].read()
 
     if not img_bytes or len(img_bytes) < 200:
-        return jsonify({"status": "error", "msg": "Data gambar kosong"}), 400
+        return jsonify({"error": f"Data gambar kosong ({len(img_bytes) if img_bytes else 0} bytes)"}), 400
 
-    try:
-        with open(live_path, "wb") as f_out:
-            f_out.write(img_bytes)
+    filename = f"cam_{cam_type}.jpg"
+    save_path = os.path.join(STATIC_DIR, filename)
+    with open(save_path, "wb") as f:
+        f.write(img_bytes)
 
-        LAST_UPLOAD_TS[cam_type] = time.time()
-        saved_url = f"/static/{live_filename}"
-
-        if cam_type == 'esp32' and is_hourly:
-            ts_file = datetime.now().strftime("%Y%m%d_%H%M%S")
-            arch_name = f"esp32_{ts_file}.jpg"
-            with open(os.path.join(HOURLY_SNAP_DIR, arch_name), "wb") as f_out:
-                f_out.write(img_bytes)
-            saved_url = f"/static/history_esp32/{arch_name}"
-            latest_hourly_snapshot_file = saved_url
-            save_telemetry_to_db(force=True, snapshot_path=saved_url)
-
-        add_event_log(f"Snapshot {cam_type.upper()} diterima ({len(img_bytes)//1024} KB).", "good")
-        return jsonify({"status": "success", "image_url": saved_url}), 200
-    except Exception as e:
-        return jsonify({"status": "error", "msg": str(e)}), 500
+    LAST_UPLOAD_TS[cam_type] = time.time()
+    return jsonify({
+        "status": "success",
+        "cam": cam_type,
+        "bytes": len(img_bytes),
+        "hourly": is_hourly,
+        "image_url": f"/static/{filename}?v={int(time.time() * 1000)}"
+    }), 200
 
 @app.route('/api/snapshot-history', methods=['GET'])
 def get_snapshot_history():
@@ -866,6 +856,8 @@ def set_growth_phase():
 
 @app.route('/api/telemetry', methods=['GET'])
 def get_telemetry():
+    sensor_data["esp32_cam_last_ts"] = LAST_UPLOAD_TS.get("esp32", 0.0)
+    sensor_data["esp32_cam_has_photo"] = os.path.exists(os.path.join(STATIC_DIR, "cam_esp32.jpg"))
     current_phase = int(sensor_data.get("phase", 2))
     return jsonify({
         **sensor_data,
@@ -1048,7 +1040,7 @@ def get_snapshot():
         pass
 
     # 2. Lintas Wi-Fi (Sekolah <-> Rumah): Kirim perintah via MQTT & tunggu upload ke Tunnel
-    ok = request_remote_snapshot(cam_type, is_hourly=False, wait_timeout=7.0)
+    ok = request_remote_snapshot(cam_type, is_hourly=False, wait_timeout=25.0)
     if ok and os.path.exists(img_path):
         ts_now = datetime.now().strftime("%H:%M:%S")
         return jsonify({
@@ -1199,7 +1191,7 @@ def capture_both_cameras():
                     f_out.write(res_cam.content)
                 got_fresh = True
         except Exception:
-            if request_remote_snapshot(cam_id, is_hourly=False, wait_timeout=12.0):
+            if request_remote_snapshot(cam_id, is_hourly=False, wait_timeout=25.0):
                 got_fresh = True
             elif os.path.exists(fpath) and (time.time() - os.path.getmtime(fpath) < 7200):
                 got_fresh = True
