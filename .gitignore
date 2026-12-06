@@ -1,7 +1,6 @@
-.env
-__pycache__/
-*.pyc
-*.db
-*.sqlite3
-static/cam_esp32.jpg
-static/cam_hp.jpg
+.env 
+venv/ 
+__pycache__/ 
+*.db 
+*.log 
+*.bak

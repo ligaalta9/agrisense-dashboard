@@ -1,0 +1,1 @@
+CreateObject("Wscript.Shell").Run """C:\Users\robot\agrisense-dashboard\start_agrisense.bat""", 0, False

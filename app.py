@@ -21,6 +21,13 @@ import paho.mqtt.client as mqtt
 load_dotenv()
 
 # ==============================================================================
+# HELPER SNAPSHOT ESP32-CAM (MODE FOTO ASLI TANPA FILTER)
+# ==============================================================================
+def enhance_esp32_snapshot(raw_bytes: bytes) -> bytes:
+    # Bypass: kembalikan foto asli langsung dari ESP32-CAM tanpa filter
+    return raw_bytes
+
+# ==============================================================================
 # KONFIGURASI BROKER HIVEMQ, DATABASE, TARIF PLN, CALLMEBOT & IP KAMERA
 # ==============================================================================
 MQTT_BROKER = os.environ.get("MQTT_BROKER", "broker.hivemq.com")
@@ -416,18 +423,18 @@ except Exception as e:
     print(f"[MQTT ERROR] {e}")
 
 def sync_tunnel_url_loop():
- global latest_published_tunnel_url
- permanent_url = "https://agrisense.serveousercontent.com"
- while True:
-     try:
-         if latest_published_tunnel_url != permanent_url and mqtt_client.is_connected():
-             latest_published_tunnel_url = permanent_url
-             mqtt_client.publish(TOPIC_TUNNEL_URL, permanent_url, qos=1, retain=True)
-             add_event_log(f"URL Tunnel dikirim ke ESP32-CAM: {permanent_url}", "good")
-             print(f"[TUNNEL SYNC] URL dikirim ke ESP32-CAM: {permanent_url}")
-     except Exception as e:
-         print(f"[TUNNEL SYNC ERROR] {e}")
-     time.sleep(10)
+    global latest_published_tunnel_url
+    permanent_url = ""
+    while True:
+        try:
+            if latest_published_tunnel_url != permanent_url and mqtt_client.is_connected():
+                latest_published_tunnel_url = permanent_url
+                mqtt_client.publish(TOPIC_TUNNEL_URL, permanent_url, qos=1, retain=True)
+                add_event_log(f"URL Tunnel dikirim ke ESP32-CAM: {permanent_url}", "good")
+                print(f"[TUNNEL SYNC] URL dikirim ke ESP32-CAM: {permanent_url}")
+        except Exception as e:
+            print(f"[TUNNEL SYNC ERROR] {e}")
+        time.sleep(10)
 
 threading.Thread(target=sync_tunnel_url_loop, daemon=True).start()
 
@@ -446,7 +453,7 @@ def cleanup_old_snapshots():
 
 def request_remote_snapshot(cam_type="esp32", is_hourly=False, wait_timeout=25.0):
     prev_ts = LAST_UPLOAD_TS.get(cam_type, 0.0)
-    tunnel_base = os.getenv("PUBLIC_TUNNEL_URL", "https://agrisense.serveousercontent.com").rstrip("/")
+    tunnel_base = os.getenv("PUBLIC_TUNNEL_URL", "").rstrip("/")
     cmd_payload = {
         "cmd": "snap_hourly" if is_hourly else "snap_now",
         "cam": cam_type,
@@ -484,10 +491,11 @@ def capture_and_archive_esp32_hourly():
     try:
         res = requests.get(f"{url_esp}?t={int(time.time() * 1000)}", timeout=3)
         if res.status_code == 200 and len(res.content) > 100:
+            raw_bytes = enhance_esp32_snapshot(res.content)
             with open(archive_full_path, "wb") as f_out:
-                f_out.write(res.content)
+                f_out.write(raw_bytes)
             with open(live_full_path, "wb") as f_out:
-                f_out.write(res.content)
+                f_out.write(raw_bytes)
             latest_hourly_snapshot_file = archive_rel_path
             save_telemetry_to_db(force=True, snapshot_path=archive_rel_path)
             add_event_log(f"Auto-Snapshot 1 Jam ESP32-CAM tersimpan ({archive_filename}).", "good")
@@ -534,6 +542,9 @@ def upload_snapshot():
 
     if not img_bytes or len(img_bytes) < 200:
         return jsonify({"error": f"Data gambar kosong ({len(img_bytes) if img_bytes else 0} bytes)"}), 400
+
+    if cam_type == "esp32":
+        img_bytes = enhance_esp32_snapshot(img_bytes)
 
     filename = f"cam_{cam_type}.jpg"
     save_path = os.path.join(STATIC_DIR, filename)
@@ -746,7 +757,7 @@ def get_system_status():
         "status": "online",
         "uptime_seconds": int(now - server_start_time),
         "mqtt_connected": mqtt_connected,
-        "gemini_configured": bool(GEMINI_API_KEY and GEMINI_API_KEY.startswith("AIza", "AQ.")),
+        "gemini_configured": bool(GEMINI_API_KEY and GEMINI_API_KEY.startswith(("AIza", "AQ."))),
         "wa_configured": bool(WA_PHONE and WA_API_KEY),
         "tunnel_url": latest_published_tunnel_url or "-",
         "db_total_records": get_db_row_count(),
@@ -1027,8 +1038,9 @@ def get_snapshot():
     try:
         res = requests.get(f"{url_esp}?t={int(time.time() * 1000)}", timeout=2)
         if res.status_code == 200 and len(res.content) > 100:
+            raw_bytes = enhance_esp32_snapshot(res.content)
             with open(img_path, "wb") as f_out:
-                f_out.write(res.content)
+                f_out.write(raw_bytes)
             ts_now = datetime.now().strftime("%H:%M:%S")
             return jsonify({
                 "status": "success",
@@ -1187,8 +1199,9 @@ def capture_both_cameras():
         try:
             res_cam = requests.get(f"{cam_url}?t={int(time.time() * 1000)}", timeout=2)
             if res_cam.status_code == 200 and len(res_cam.content) > 100:
+                img_out = enhance_esp32_snapshot(res_cam.content) if cam_id == "esp32" else res_cam.content
                 with open(fpath, "wb") as f_out:
-                    f_out.write(res_cam.content)
+                    f_out.write(img_out)
                 got_fresh = True
         except Exception:
             if request_remote_snapshot(cam_id, is_hourly=False, wait_timeout=25.0):
@@ -1239,9 +1252,9 @@ def ask_camera_ai():
     Anda adalah Dokter Tanaman Selada Hijau Agri-Sense yang ramah dan membantu pengguna awam memeriksa kebun hidroponik melalui kamera HP.
     Pertanyaan Pengguna: {user_question}
     Konteks Sensor Kebun Saat Ini:
-    • Fase: {phase_info['name']} (Target: {phase_info['min_ppm']}-{phase_info['max_ppm']} PPM | pH {phase_info.get('min_ph', 5.5)}-{phase_info.get('max_ph', 6.5)})
-    • Air Terisi: {sensor_data['water_liters']}/15.0 Liter ({sensor_data['water_percent']}%)
-    • TDS: {sensor_data['tds_ec']} PPM | pH: {sensor_data['ph_level']} | Suhu Air: {sensor_data['water_temp']} C | Suhu Udara: {sensor_data['temperature']} C
+- Fase: {phase_info['name']} (Target: {phase_info['min_ppm']}-{phase_info['max_ppm']} PPM | pH {phase_info.get('min_ph', 5.5)}-{phase_info.get('max_ph', 6.5)})
+- Air Terisi: {sensor_data['water_liters']}/15.0 Liter ({sensor_data['water_percent']}%)
+- TDS: {sensor_data['tds_ec']} PPM | pH: {sensor_data['ph_level']} | Suhu Air: {sensor_data['water_temp']} C | Suhu Udara: {sensor_data['temperature']} C
 
     Jelaskan hasil pengamatan foto dengan bahasa Indonesia yang sederhana untuk orang awam, langsung ke penyebab dan langkah praktis yang perlu dilakukan.
     Dilarang menggunakan tanda *, #, atau ---. Gunakan huruf KAPITAL untuk judul dan tanda titik bulat (•) untuk daftar.
@@ -1274,7 +1287,6 @@ def ask_camera_ai():
     }), 200
 
 
-from collections import deque
 shared_ai_history = deque(maxlen=3)
 
 def push_shared_ai_history(q_text, a_text, title="Diagnosa AI", photos_html="", img_url=""):
@@ -1308,7 +1320,7 @@ def _run_analyze_plant_worker():
         phase_info = PHASE_TARGETS.get(int(sensor_data.get("phase", 2)), PHASE_TARGETS[2])
         biaya_rp = round(float(sensor_data.get("energy", 0.0)) * TARIF_PLN_PER_KWH)
         cam_note = (
-            f"Disertai {len(captured_cameras)} foto langsung dari kamera kebun ({", ".join([c["label"] for c in captured_cameras])})."
+            f"Disertai {len(captured_cameras)} foto langsung dari kamera kebun ({', '.join([c['label'] for c in captured_cameras])})."
             if images_to_ai else
             "Kamera sedang offline, analisis berdasarkan data sensor."
         )
@@ -1424,7 +1436,6 @@ def chat_plant():
 @app.route('/')
 def serve_index():
     return send_from_directory('.', 'index.html')
-
 
 
 if __name__ == '__main__':
